@@ -78,7 +78,7 @@ export function createApp(ctx: Ctx) {
   // Routes that work without a session.
   api.get('/auth/state', async (c) => {
     const user = await auth.userFromSession(db, getCookie(c, auth.SESSION_COOKIE))
-    return c.json({ setupNeeded: !(await auth.hasUsers(db)), user })
+    return c.json({ setupNeeded: !(await auth.hasUsers(db)), user, claudeMention: !!user && !!config.claude })
   })
   api.post('/auth/setup', async (c) => {
     const user = await auth.setup(db, await body(c))

@@ -106,7 +106,7 @@ export function mcpRoutes(ctx: Ctx) {
       c.header('Allow', 'POST')
       return c.json({ error: 'method_not_allowed', message: 'Send MCP messages with POST.' }, 405)
     }
-    const server = buildServer(who.user, who.scope.split(' '))
+    const server = buildServer(who.user, who.scope.split(' '), who.app)
     const transport = new WebStandardStreamableHTTPServerTransport({ enableJsonResponse: true })
     await server.connect(transport)
     try {
@@ -116,7 +116,7 @@ export function mcpRoutes(ctx: Ctx) {
     }
   })
 
-  function buildServer(user: User, scopes: string[]): McpServer {
+  function buildServer(user: User, scopes: string[], app: string): McpServer {
     const server = new McpServer({ name: 'dektiv-docs', title: 'Dektiv Docs', version: '0.1.0' }, { instructions: INSTRUCTIONS })
     const canWrite = scopes.includes('write')
 
@@ -275,7 +275,7 @@ export function mcpRoutes(ctx: Ctx) {
 
     tool(
       'list_comments',
-      'List the comments on a page, oldest first. A reply carries the thread_id of the comment it answers.',
+      'List the comments on a page, oldest first. A reply carries the thread_id of the comment it answers. via names the app when a comment was written through MCP and not typed by its author.',
       { page_id: ID },
       {},
       async ({ page_id }) => {
@@ -284,6 +284,7 @@ export function mcpRoutes(ctx: Ctx) {
           id: c.id,
           thread_id: c.thread_id,
           author: c.author,
+          via: c.via ?? undefined,
           quote: c.quote,
           body: c.body,
           created_at: c.created_at,
@@ -639,7 +640,7 @@ export function mcpRoutes(ctx: Ctx) {
       'Comment on a page, or reply to a comment thread on it.',
       { page_id: ID, body: z.string().min(1), thread_id: ID.optional().describe('The id of the first comment of the thread to reply to.') },
       { write: true },
-      async ({ page_id, body, thread_id }) => ({ id: await comments.addComment(ctx, user, page_id, { body, threadId: thread_id }) }),
+      async ({ page_id, body, thread_id }) => ({ id: await comments.addComment(ctx, user, page_id, { body, threadId: thread_id }, app) }),
     )
 
     tool(

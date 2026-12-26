@@ -33,6 +33,8 @@ export interface Member {
 interface State {
   ready: boolean
   setupNeeded: boolean
+  // True when this install passes comments that mention @Claude on to Claude.
+  claudeMention: boolean
   user: User | null
   tree: PageSummary[]
   members: Member[]
@@ -40,7 +42,16 @@ interface State {
   sidebarOpen: boolean
 }
 
-let state: State = { ready: false, setupNeeded: false, user: null, tree: [], members: [], favorites: [], sidebarOpen: false }
+let state: State = {
+  ready: false,
+  setupNeeded: false,
+  claudeMention: false,
+  user: null,
+  tree: [],
+  members: [],
+  favorites: [],
+  sidebarOpen: false,
+}
 const subs = new Set<() => void>()
 
 export function setState(patch: Partial<State>) {
@@ -71,7 +82,7 @@ export async function loadFavorites() {
 let started = false
 export async function boot() {
   const s = await get('/auth/state')
-  setState({ ready: true, setupNeeded: s.setupNeeded, user: s.user })
+  setState({ ready: true, setupNeeded: s.setupNeeded, claudeMention: !!s.claudeMention, user: s.user })
   if (s.user) await signedIn()
 }
 export async function signedIn() {

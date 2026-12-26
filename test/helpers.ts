@@ -1,6 +1,7 @@
 import { resolve } from 'node:path'
 import type { Hono } from 'hono'
 import { createApp } from '../server/app.ts'
+import type { Config } from '../server/config.ts'
 import type { Ctx } from '../server/context.ts'
 import { createPool, migrate } from '../server/db.ts'
 import { createContext } from '../server/main.ts'
@@ -14,7 +15,7 @@ export interface Harness {
 }
 
 // A fresh, empty schema for each test file, in the database TEST_DATABASE_URL names.
-export async function harness(): Promise<Harness> {
+export async function harness(claude: Config['claude'] = null): Promise<Harness> {
   const url = process.env.TEST_DATABASE_URL
   if (!url) throw new Error('Set TEST_DATABASE_URL to a Postgres database the tests may wipe.')
   const schema = `t_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`
@@ -23,7 +24,7 @@ export async function harness(): Promise<Harness> {
   await admin.end()
   const db = createPool(`${url}${url.includes('?') ? '&' : '?'}options=-c%20search_path%3D${schema}`)
   await migrate(db, resolve('migrations'))
-  const ctx = createContext({ port: 0, databaseUrl: url, baseUrl: BASE, production: false, maxUploadBytes: 5 * 1024 * 1024 }, db)
+  const ctx = createContext({ port: 0, databaseUrl: url, baseUrl: BASE, production: false, maxUploadBytes: 5 * 1024 * 1024, claude }, db)
   const app = createApp(ctx)
   return {
     ctx,

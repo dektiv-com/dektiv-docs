@@ -1,3 +1,4 @@
+import { mentionsClaude, notifyClaude } from './claude.ts'
 import type { Ctx, User } from './context.ts'
 import { badRequest, forbidden, notFound } from './errors.ts'
 import { newId } from './ids.ts'
@@ -7,14 +8,22 @@ export async function listComments(ctx: Ctx, user: User | null, pageId: string) 
   await loadPage(ctx.db, user, pageId)
   const r = await ctx.db.query(
     `select c.id, c.thread_id, c.quote, c.body, c.created_by, u.name as author, u.color as author_color,
-       c.created_at, c.edited_at, c.resolved_at
+       c.created_at, c.edited_at, c.resolved_at, c.via, c.claude_state
      from comments c left join users u on u.id = c.created_by where c.page_id = $1 order by c.created_at`,
     [pageId],
   )
   return r.rows
 }
 
-export async function addComment(ctx: Ctx, user: User, pageId: string, input: { body: unknown; threadId?: unknown; quote?: unknown }) {
+// via names the app when the comment comes through MCP. Such a comment never calls Claude, so an answer
+// that repeats the mention cannot start a loop.
+export async function addComment(
+  ctx: Ctx,
+  user: User,
+  pageId: string,
+  input: { body: unknown; threadId?: unknown; quote?: unknown },
+  via?: string,
+) {
   await loadPage(ctx.db, user, pageId)
   const body = String(input.body ?? '').trim()
   if (!body) throw badRequest('Write a comment first.')
@@ -27,16 +36,34 @@ export async function addComment(ctx: Ctx, user: User, pageId: string, input: { 
     await ctx.db.query('update comments set resolved_at = null where id = $1', [threadId])
   }
   const id = newId()
-  await ctx.db.query('insert into comments (id, page_id, thread_id, quote, body, created_by) values ($1, $2, $3, $4, $5, $6)', [
-    id,
-    pageId,
-    threadId,
-    threadId ? null : input.quote ? String(input.quote).slice(0, 500) : null,
-    body,
-    user.id,
-  ])
+  const ask = !via && !!ctx.config.claude && mentionsClaude(body)
+  await ctx.db.query(
+    'insert into comments (id, page_id, thread_id, quote, body, created_by, via, claude_state) values ($1, $2, $3, $4, $5, $6, $7, $8)',
+    [
+      id,
+      pageId,
+      threadId,
+      threadId ? null : input.quote ? String(input.quote).slice(0, 500) : null,
+      body,
+      user.id,
+      via ? via.slice(0, 100) : null,
+      ask ? 'sending' : null,
+    ],
+  )
   ctx.hub.emit({ type: 'comments', id: pageId })
+  // Not awaited: the member's comment is saved whether or not Claude can be reached.
+  if (ask) void tellClaude(ctx, pageId, threadId ?? id, id)
   return id
+}
+
+async function tellClaude(ctx: Ctx, pageId: string, threadId: string, commentId: string) {
+  const sent = await notifyClaude(ctx, { pageId, threadId, commentId })
+  try {
+    await ctx.db.query('update comments set claude_state = $2 where id = $1', [commentId, sent ? 'sent' : 'failed'])
+    ctx.hub.emit({ type: 'comments', id: pageId })
+  } catch {
+    // The comment was deleted or the server is stopping. Nothing to record.
+  }
 }
 
 async function own(ctx: Ctx, user: User, id: string) {

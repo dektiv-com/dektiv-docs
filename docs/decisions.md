@@ -44,11 +44,15 @@ Dektiv Docs was built on 26 December 2026 from one instruction: build our own re
 26. An app acts as the member who approved it, with `read` and `write` scopes, and its edits are recorded under that member's name. Reason: there is one set of permission rules to get right, not two.
 27. Page content crosses MCP as Markdown. Blocks Markdown has no syntax for are written as `:::name {attributes}` so that reading a page and writing it back loses nothing. Reason: language models read and write Markdown well, and a lossy round trip would quietly damage pages.
 28. Edits made through MCP go through the same live document as the browser. Reason: a person with the page open sees the change at once, and the two never overwrite each other.
+29. A comment that mentions `@Claude` starts a Claude Code scheduled task through its API trigger, and the task answers in the thread through MCP. Reason: the answer comes from the same Claude that already works on the workspace, on the owner's subscription, with no API key or model code in this app. The other choices were a check every hour, which is slow and runs when nothing is new, and calling a model API from the server, which needs a paid key and a second place to define what Claude may do.
+30. The request that starts Claude carries ids and the page address, not the comment or the page. Reason: Claude then reads the words through MCP under the usual permission checks, and nothing a member wrote is sent to an address held in a setting.
+31. A comment written through MCP records the app's name, is shown as "via" that app, and never starts Claude. Reason: decision 26 records an app's work under the member's name, which would make Claude's answer look typed by the member. Not starting Claude from an app's comment also rules out a loop of answers.
+32. The address and token that start Claude are environment variables, not a setting in the database. Reason: the token must be sent as it is, so it cannot be stored as a hash like the others, and the database should hold no secret that works when leaked.
 
 ## Import and export
 
-29. Import takes Markdown, CSV and zip files, including Notion's "Markdown & CSV" export. Column types in a CSV file are guessed from the values. Reason: an export file needs no Notion API key and works for any other source too. Comments, history and view settings do not come across.
-30. Export gives Markdown, HTML, CSV, or a zip of a page with everything under it. Reason: nobody should be locked in to this app either.
+33. Import takes Markdown, CSV and zip files, including Notion's "Markdown & CSV" export. Column types in a CSV file are guessed from the values. Reason: an export file needs no Notion API key and works for any other source too. Comments, history and view settings do not come across.
+34. Export gives Markdown, HTML, CSV, or a zip of a page with everything under it. Reason: nobody should be locked in to this app either.
 
 ## Not built
 

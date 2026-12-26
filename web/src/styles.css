@@ -1907,6 +1907,16 @@ button.callout-icon:disabled {
   font-size: 14px;
   word-break: break-word;
 }
+.comment-via {
+  color: var(--muted);
+  font-size: 12px;
+}
+.comment-claude {
+  margin-top: 2px;
+}
+.comment-claude.failed {
+  color: var(--danger);
+}
 
 /* Databases */
 .database {

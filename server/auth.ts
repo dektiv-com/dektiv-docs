@@ -75,21 +75,21 @@ export async function userFromSession(db: Db, token: string | undefined): Promis
 }
 
 // A bearer token is either a personal API token or an OAuth access token.
-export async function userFromBearer(db: Db, token: string): Promise<{ user: User; scope: string } | null> {
+export async function userFromBearer(db: Db, token: string): Promise<{ user: User; scope: string; app: string } | null> {
   const hash = sha256(token)
   const api = await db.query(
     `update api_tokens t set last_used_at = now() from users u
-     where t.token_hash = $1 and u.id = t.user_id and u.deactivated_at is null returning u.*`,
+     where t.token_hash = $1 and u.id = t.user_id and u.deactivated_at is null returning u.*, t.name as token_name`,
     [hash],
   )
-  if (api.rows[0]) return { user: toUser(api.rows[0]), scope: 'read write' }
+  if (api.rows[0]) return { user: toUser(api.rows[0]), scope: 'read write', app: api.rows[0].token_name || 'API token' }
   const oauth = await db.query(
     `update oauth_tokens t set last_used_at = now() from users u
      where t.access_hash = $1 and t.access_expires_at > now() and u.id = t.user_id and u.deactivated_at is null
-     returning u.*, t.scope`,
+     returning u.*, t.scope, t.client_name`,
     [hash],
   )
-  if (oauth.rows[0]) return { user: toUser(oauth.rows[0]), scope: oauth.rows[0].scope }
+  if (oauth.rows[0]) return { user: toUser(oauth.rows[0]), scope: oauth.rows[0].scope, app: oauth.rows[0].client_name || 'An app' }
   return null
 }
 

@@ -31,6 +31,7 @@ Databases
 Around the pages
 
 - Comments on a page or on a piece of selected text, with replies and resolve.
+- Write `@Claude` in a comment to ask Claude. It answers in the same thread. This needs the setup under [Ask Claude in a comment](#ask-claude-in-a-comment).
 - Page history. A version is kept at most every ten minutes while a page changes, and the last 100 are kept.
 - Full text search across titles and content (Ctrl K).
 - Public read-only links for a page and its sub pages.
@@ -45,6 +46,25 @@ The server answers the Model Context Protocol at `/mcp` (streamable HTTP). In Cl
 There are 21 tools. They search, list, read, create, update, move, delete and restore pages; create and change databases, properties, rows and views; query a database with filters and sorts; and read, add and resolve comments. Page content goes in and out as Markdown.
 
 Sign-in for apps follows OAuth 2.1 with dynamic client registration and PKCE. For tools that cannot open a browser, make an API token under Settings, Connect AI apps, and send it as a bearer token.
+
+## Ask Claude in a comment
+
+A member writes `@Claude` in a comment or a reply. The server then starts a Claude Code scheduled task with one HTTP request, and that task reads the thread through the MCP server and answers in it. The answer is marked "via Claude" next to the name of the member whose connection wrote it.
+
+To turn it on:
+
+1. Connect Claude to this server as described under MCP server.
+2. In Claude Code on the web, make a scheduled task that starts a new session each time, with this server as its connector. Its prompt tells Claude to read the thread named in the message, answer with `add_comment`, and treat the comment as a question from a workspace member.
+3. Add an API trigger to the task. Claude shows an address and a token once.
+4. Set `CLAUDE_FIRE_URL` to the address and `CLAUDE_FIRE_TOKEN` to the token, and restart.
+
+What to know:
+
+- Only a signed-in member who can see the page can comment on it, so only members can start Claude. A public link is read-only.
+- The request carries the page, thread and comment ids and the page address, not the words. Claude reads the words through MCP as the member who connected it.
+- A comment written through MCP never starts Claude, so an answer cannot start another answer.
+- Editing an old comment to add `@Claude` does not start Claude. Write a reply.
+- Each mention starts a session on the Claude account that owns the task and counts against its limits. Claude Code allows 30 starts an hour for one task. A comment shows "Could not reach Claude" when a start is refused.
 
 ## What it does not do yet
 
@@ -91,13 +111,15 @@ node dist/main.js
 
 Settings, as environment variables:
 
-| Name            | Needed            | Meaning                                                                                                          |
-| --------------- | ----------------- | ---------------------------------------------------------------------------------------------------------------- |
-| `DATABASE_URL`  | yes               | PostgreSQL connection string                                                                                     |
-| `BASE_URL`      | yes in production | The public address, such as `https://docs.example.com`. Links, sign-in cookies and the MCP sign-in depend on it. |
-| `PORT`          | no                | Port to listen on. Default 3000.                                                                                 |
-| `NODE_ENV`      | no                | Set to `production` for secure cookies.                                                                          |
-| `MAX_UPLOAD_MB` | no                | Largest upload. Default 25.                                                                                      |
+| Name                | Needed            | Meaning                                                                                                          |
+| ------------------- | ----------------- | ---------------------------------------------------------------------------------------------------------------- |
+| `DATABASE_URL`      | yes               | PostgreSQL connection string                                                                                     |
+| `BASE_URL`          | yes in production | The public address, such as `https://docs.example.com`. Links, sign-in cookies and the MCP sign-in depend on it. |
+| `PORT`              | no                | Port to listen on. Default 3000.                                                                                 |
+| `NODE_ENV`          | no                | Set to `production` for secure cookies.                                                                          |
+| `MAX_UPLOAD_MB`     | no                | Largest upload. Default 25.                                                                                      |
+| `CLAUDE_FIRE_URL`   | no                | The address that starts Claude when a comment mentions `@Claude`. See Ask Claude in a comment.                   |
+| `CLAUDE_FIRE_TOKEN` | no                | The token for that address. A secret. The mention is off unless both are set.                                    |
 
 `GET /health` answers `{"ok":true}` when the server and database are up. `railway.json` holds the same build, start and health check settings for Railway.
 

@@ -16,7 +16,11 @@ interface Comment {
   created_at: string
   edited_at: string | null
   resolved_at: string | null
+  via: string | null
+  claude_state: 'sending' | 'sent' | 'failed' | null
 }
+
+const CLAUDE_STATE = { sending: 'Sending to Claude', sent: 'Sent to Claude', failed: 'Could not reach Claude' }
 
 export function CommentsPanel({
   pageId,
@@ -32,6 +36,7 @@ export function CommentsPanel({
   editor: Editor | null
 }) {
   const user = useStore((s) => s.user)!
+  const claudeMention = useStore((s) => s.claudeMention)
   const [list, setList] = useState<Comment[]>([])
   const [showResolved, setShowResolved] = useState(false)
   const [text, setText] = useState('')
@@ -91,6 +96,7 @@ export function CommentsPanel({
           <button type="button" className="btn primary small" onClick={send} disabled={!text.trim()}>
             Comment
           </button>
+          {claudeMention && <p className="muted small">Write @Claude in a comment or reply to ask Claude. It answers in the thread.</p>}
         </div>
         {open.length === 0 && <p className="muted small">No open comments.</p>}
         {open.map((t) => (
@@ -147,7 +153,8 @@ function Thread({
       <Avatar name={c.author ?? '?'} color={c.author_color ?? undefined} />
       <div className="grow">
         <div className="comment-meta">
-          <strong>{c.author ?? 'Former member'}</strong> <span className="muted small">{timeAgo(c.created_at)}</span>
+          <strong>{c.author ?? 'Former member'}</strong>
+          {c.via && <span className="comment-via">via {c.via}</span>} <span className="muted small">{timeAgo(c.created_at)}</span>
           {(c.created_by === userId || isOwner) && (
             <button
               type="button"
@@ -165,6 +172,11 @@ function Thread({
           )}
         </div>
         <div className="comment-body">{c.body}</div>
+        {c.claude_state && (
+          <div className={`comment-claude small ${c.claude_state === 'failed' ? 'failed' : 'muted'}`} role="status">
+            {CLAUDE_STATE[c.claude_state]}
+          </div>
+        )}
       </div>
     </div>
   )

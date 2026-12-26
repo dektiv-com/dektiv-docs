@@ -756,15 +756,49 @@ export function parseCsv(text: string): string[][] {
   return rows
 }
 
+// Notion writes dates in its CSV exports as "March 9, 2027", with " → " between the two ends of a range.
+const WORD_DATE = /^[A-Z][a-z]+ \d{1,2}, \d{4}/
+function csvDate(raw: string): DateValue | undefined {
+  const one = (text: string): string | undefined => {
+    const t = text.trim()
+    if (/^\d{4}-\d{2}-\d{2}/.test(t)) return t.slice(0, 10)
+    const m = /^([A-Z][a-z]+) (\d{1,2}), (\d{4})/.exec(t)
+    const month = m
+      ? ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'].indexOf(m[1].slice(0, 3).toLowerCase())
+      : -1
+    if (!m || month < 0) return undefined
+    return `${m[3]}-${String(month + 1).padStart(2, '0')}-${m[2].padStart(2, '0')}`
+  }
+  const [a, b] = raw.split('→')
+  const start = one(a)
+  if (!start) return undefined
+  const end = b ? one(b) : undefined
+  return end ? { start, end } : { start }
+}
+
 function guessType(values: string[]): PropertyType {
   const present = values.filter((v) => v.trim() !== '')
   if (!present.length) return 'text'
   if (present.every((v) => !Number.isNaN(Number(v.replace(/,/g, ''))))) return 'number'
-  if (present.every((v) => /^\d{4}-\d{2}-\d{2}/.test(v))) return 'date'
+  if (present.every((v) => /^\d{4}-\d{2}-\d{2}/.test(v) || WORD_DATE.test(v))) return 'date'
   if (present.every((v) => /^(yes|no|true|false)$/i.test(v))) return 'checkbox'
   if (present.every((v) => /^https?:\/\//.test(v))) return 'url'
   const distinct = new Set(present)
   if (present.length >= 4 && distinct.size <= Math.max(2, present.length / 3) && present.every((v) => v.length <= 40)) return 'select'
+  // Short comma-separated lists that reuse a few values read as tags.
+  const parts = present.flatMap((v) =>
+    v
+      .split(',')
+      .map((x) => x.trim())
+      .filter(Boolean),
+  )
+  if (
+    present.length >= 3 &&
+    present.some((v) => v.includes(',')) &&
+    parts.every((x) => x.length <= 30) &&
+    new Set(parts).size <= Math.max(3, parts.length / 2)
+  )
+    return 'multi_select'
   return 'text'
 }
 
@@ -791,8 +825,8 @@ export async function importCsv(
     for (const c of columns) {
       const raw = (r[c.index] ?? '').trim()
       if (!raw) continue
-      props[c.property.id] =
-        c.property.type === 'checkbox' ? /^(yes|true)$/i.test(raw) : c.property.type === 'date' ? raw.slice(0, 10) : raw
+      props[c.property.id] = c.property.type === 'checkbox' ? /^(yes|true)$/i.test(raw) : c.property.type === 'date' ? csvDate(raw) : raw
+      if (props[c.property.id] === undefined) delete props[c.property.id]
     }
     await createRow(ctx, user, databaseId, { title: r[0] ?? '', props })
   }

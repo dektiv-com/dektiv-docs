@@ -16,7 +16,12 @@ const safeName = (s: string) =>
 
 export async function pageMarkdown(ctx: Ctx, user: User | null, id: string): Promise<{ title: string; markdown: string }> {
   const p = await loadPage(ctx.db, user, id)
-  const body = docToMarkdown(await ctx.collab.getContent(id))
+  // In a file for people, a link to another page reads better as an ordinary link than as the
+  // editor's own shortcode. The MCP tools keep the shortcode, which goes back in without loss.
+  const body = docToMarkdown(await ctx.collab.getContent(id)).replace(
+    /\[pageMention pageId="([0-9a-f]+)" label="([^"]*)"\]/g,
+    (_, pageId: string, label: string) => `[${label || 'Page'}](${ctx.config.baseUrl}/p/${pageId})`,
+  )
   return { title: p.title, markdown: `# ${p.title || 'Untitled'}\n\n${body}\n` }
 }
 

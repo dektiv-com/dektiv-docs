@@ -152,4 +152,23 @@ describe('databases', () => {
     ])
     expect(d.rows[0].title).toBe('Smith, J')
   })
+
+  it('reads Notion style dates and tag lists from CSV', async () => {
+    const res = await ada.raw(
+      'POST',
+      '/api/import?name=Posts.csv',
+      new TextEncoder().encode(
+        'Idea,Publish date,Channel\nIntro,"March 2, 2027","LinkedIn, X"\nTip,"March 5, 2027 → March 8, 2027",LinkedIn\nNote,,\nStory,"April 1, 2027","LinkedIn, X"\n',
+      ),
+      { 'Content-Type': 'text/csv' },
+    )
+    const { pageIds } = await res.json()
+    const d = await ada.get(`/api/databases/${pageIds[0]}`)
+    const [, date, channel] = d.properties
+    expect([date.type, channel.type]).toEqual(['date', 'multi_select'])
+    expect(d.rows[0].props[date.id]).toEqual({ start: '2027-03-02' })
+    expect(d.rows[1].props[date.id]).toEqual({ start: '2027-03-05', end: '2027-03-08' })
+    expect(d.rows[2].props[date.id]).toBeUndefined()
+    expect(d.rows[0].props[channel.id]).toHaveLength(2)
+  })
 })

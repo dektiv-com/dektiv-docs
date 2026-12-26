@@ -1,0 +1,272 @@
+import { randomBytes, scrypt, timingSafeEqual } from 'node:crypto'
+import { promisify } from 'node:util'
+import type { Db } from './db.ts'
+import type { User } from './context.ts'
+import { badRequest, forbidden, HttpError } from './errors.ts'
+import { newId, newToken, sha256 } from './ids.ts'
+
+const scryptAsync = promisify(scrypt) as (pw: string, salt: Buffer, len: number) => Promise<Buffer>
+
+export const SESSION_COOKIE = 'dd_session'
+const SESSION_DAYS = 30
+const INVITE_DAYS = 7
+const COLORS = ['#4f7cff', '#e0603c', '#2e9e6b', '#b254d6', '#d49a1c', '#d6457f', '#1c9aa8']
+
+export async function hashPassword(password: string): Promise<string> {
+  const salt = randomBytes(16)
+  const key = await scryptAsync(password.normalize('NFKC'), salt, 64)
+  return `scrypt$${salt.toString('base64')}$${key.toString('base64')}`
+}
+
+export async function verifyPassword(password: string, stored: string): Promise<boolean> {
+  const [scheme, salt, key] = stored.split('$')
+  if (scheme !== 'scrypt' || !salt || !key) return false
+  const expected = Buffer.from(key, 'base64')
+  const actual = await scryptAsync(password.normalize('NFKC'), Buffer.from(salt, 'base64'), expected.length)
+  return timingSafeEqual(actual, expected)
+}
+
+function checkPassword(password: unknown): string {
+  if (typeof password !== 'string' || password.length < 10) throw badRequest('Use a password of at least 10 characters.')
+  if (password.length > 200) throw badRequest('That password is too long.')
+  return password
+}
+function checkEmail(email: unknown): string {
+  const e = String(email ?? '').trim()
+  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e) || e.length > 254) throw badRequest('Enter a valid email address.')
+  return e
+}
+function checkName(name: unknown): string {
+  const n = String(name ?? '').trim()
+  if (!n || n.length > 80) throw badRequest('Enter your name.')
+  return n
+}
+
+const toUser = (r: Record<string, unknown>): User => ({
+  id: r.id as string,
+  email: r.email as string,
+  name: r.name as string,
+  role: r.role as User['role'],
+  color: r.color as string,
+})
+
+export async function hasUsers(db: Db): Promise<boolean> {
+  return (await db.query('select 1 from users limit 1')).rowCount! > 0
+}
+
+export async function createSession(db: Db, userId: string): Promise<string> {
+  const token = newToken()
+  await db.query(`insert into sessions (token_hash, user_id, expires_at) values ($1, $2, now() + $3 * interval '1 day')`, [
+    sha256(token),
+    userId,
+    SESSION_DAYS,
+  ])
+  return token
+}
+
+export async function userFromSession(db: Db, token: string | undefined): Promise<User | null> {
+  if (!token) return null
+  const r = await db.query(
+    `select u.* from sessions s join users u on u.id = s.user_id
+     where s.token_hash = $1 and s.expires_at > now() and u.deactivated_at is null`,
+    [sha256(token)],
+  )
+  return r.rows[0] ? toUser(r.rows[0]) : null
+}
+
+// A bearer token is either a personal API token or an OAuth access token.
+export async function userFromBearer(db: Db, token: string): Promise<{ user: User; scope: string } | null> {
+  const hash = sha256(token)
+  const api = await db.query(
+    `update api_tokens t set last_used_at = now() from users u
+     where t.token_hash = $1 and u.id = t.user_id and u.deactivated_at is null returning u.*`,
+    [hash],
+  )
+  if (api.rows[0]) return { user: toUser(api.rows[0]), scope: 'read write' }
+  const oauth = await db.query(
+    `update oauth_tokens t set last_used_at = now() from users u
+     where t.access_hash = $1 and t.access_expires_at > now() and u.id = t.user_id and u.deactivated_at is null
+     returning u.*, t.scope`,
+    [hash],
+  )
+  if (oauth.rows[0]) return { user: toUser(oauth.rows[0]), scope: oauth.rows[0].scope }
+  return null
+}
+
+export async function setup(db: Db, input: { name: unknown; email: unknown; password: unknown }): Promise<User> {
+  const name = checkName(input.name)
+  const email = checkEmail(input.email)
+  const password = checkPassword(input.password)
+  if (await hasUsers(db)) throw forbidden('This workspace is already set up.')
+  const id = newId()
+  await db.query(`insert into users (id, email, name, password_hash, role, color) values ($1, $2, $3, $4, 'owner', $5)`, [
+    id,
+    email,
+    name,
+    await hashPassword(password),
+    COLORS[0],
+  ])
+  return { id, email, name, role: 'owner', color: COLORS[0] }
+}
+
+// Failed sign-ins are counted per address and per email, in memory. One server runs this app.
+const attempts = new Map<string, { count: number; resetAt: number }>()
+function throttle(key: string) {
+  const now = Date.now()
+  const a = attempts.get(key)
+  if (!a || a.resetAt < now) {
+    attempts.set(key, { count: 1, resetAt: now + 15 * 60_000 })
+    return
+  }
+  if (++a.count > 10) throw new HttpError(429, 'Too many attempts. Try again in a few minutes.')
+}
+
+// A hash to compare against when the email is unknown, so both cases take the same time.
+let decoy: Promise<string> | null = null
+
+export async function signIn(db: Db, input: { email: unknown; password: unknown }, ip: string): Promise<User> {
+  const email = String(input.email ?? '').trim()
+  const password = String(input.password ?? '')
+  throttle(`ip:${ip}`)
+  throttle(`email:${email.toLowerCase()}`)
+  const r = await db.query('select * from users where lower(email) = lower($1) and deactivated_at is null', [email])
+  decoy ??= hashPassword(newToken())
+  const ok = await verifyPassword(password, r.rows[0]?.password_hash ?? (await decoy))
+  if (!r.rows[0] || !ok) throw new HttpError(401, 'That email and password do not match.')
+  attempts.delete(`email:${email.toLowerCase()}`)
+  return toUser(r.rows[0])
+}
+
+export async function signOut(db: Db, token: string | undefined) {
+  if (token) await db.query('delete from sessions where token_hash = $1', [sha256(token)])
+}
+
+export async function createInvite(db: Db, by: User, input: { email: unknown; role?: unknown }): Promise<string> {
+  if (by.role !== 'owner') throw forbidden('Only an owner can invite people.')
+  const email = checkEmail(input.email)
+  const role = input.role === 'owner' ? 'owner' : 'member'
+  const token = newToken()
+  await db.query('delete from invites where lower(email) = lower($1) and used_at is null', [email])
+  await db.query(
+    `insert into invites (token_hash, email, role, created_by, expires_at) values ($1, $2, $3, $4, now() + $5 * interval '1 day')`,
+    [sha256(token), email, role, by.id, INVITE_DAYS],
+  )
+  return token
+}
+
+export async function readInvite(db: Db, token: string): Promise<{ email: string; existing: boolean } | null> {
+  const r = await db.query(
+    `select i.email, exists (select 1 from users u where lower(u.email) = lower(i.email)) as existing
+     from invites i where i.token_hash = $1 and i.used_at is null and i.expires_at > now()`,
+    [sha256(token)],
+  )
+  return r.rows[0] ?? null
+}
+
+// A link for a new email makes an account. A link for an existing email sets a new password.
+export async function acceptInvite(db: Db, input: { token: unknown; name: unknown; password: unknown }): Promise<User> {
+  const password = checkPassword(input.password)
+  const hash = sha256(String(input.token ?? ''))
+  const r = await db.query(
+    `update invites set used_at = now() where token_hash = $1 and used_at is null and expires_at > now() returning email, role`,
+    [hash],
+  )
+  if (!r.rows[0]) throw badRequest('This link has expired or was already used. Ask for a new one.')
+  const { email, role } = r.rows[0]
+  const existing = await db.query('select * from users where lower(email) = lower($1)', [email])
+  const passwordHash = await hashPassword(password)
+  if (existing.rows[0]) {
+    await db.query('update users set password_hash = $1, deactivated_at = null where id = $2', [passwordHash, existing.rows[0].id])
+    await db.query('delete from sessions where user_id = $1', [existing.rows[0].id])
+    return toUser(existing.rows[0])
+  }
+  const name = checkName(input.name)
+  const count = (await db.query('select count(*) as n from users')).rows[0].n as number
+  const id = newId()
+  const color = COLORS[count % COLORS.length]
+  await db.query('insert into users (id, email, name, password_hash, role, color) values ($1, $2, $3, $4, $5, $6)', [
+    id,
+    email,
+    name,
+    passwordHash,
+    role,
+    color,
+  ])
+  return { id, email, name, role, color }
+}
+
+export async function listMembers(db: Db) {
+  const users = await db.query('select id, email, name, role, color, created_at, deactivated_at from users order by created_at')
+  const invites = await db.query(
+    `select token_hash as id, email, role, expires_at from invites where used_at is null and expires_at > now()
+     and not exists (select 1 from users u where lower(u.email) = lower(invites.email)) order by created_at`,
+  )
+  return { members: users.rows, invites: invites.rows }
+}
+
+export async function updateMember(db: Db, by: User, id: string, input: { role?: unknown; active?: unknown }) {
+  if (by.role !== 'owner') throw forbidden('Only an owner can change members.')
+  if (id === by.id) throw badRequest('You cannot change your own role or access.')
+  if (input.role === 'owner' || input.role === 'member') await db.query('update users set role = $1 where id = $2', [input.role, id])
+  if (typeof input.active === 'boolean') {
+    await db.query('update users set deactivated_at = $1 where id = $2', [input.active ? null : new Date(), id])
+    if (!input.active) {
+      await db.query('delete from sessions where user_id = $1', [id])
+      await db.query('delete from api_tokens where user_id = $1', [id])
+      await db.query('delete from oauth_tokens where user_id = $1', [id])
+    }
+  }
+}
+
+export async function revokeInvite(db: Db, by: User, id: string) {
+  if (by.role !== 'owner') throw forbidden('Only an owner can remove invitations.')
+  await db.query('delete from invites where token_hash = $1', [id])
+}
+
+export async function updateMe(
+  db: Db,
+  user: User,
+  input: { name?: unknown; color?: unknown; password?: unknown; currentPassword?: unknown },
+  keepToken: string | undefined,
+) {
+  if (input.name !== undefined) await db.query('update users set name = $1 where id = $2', [checkName(input.name), user.id])
+  if (typeof input.color === 'string' && /^#[0-9a-f]{6}$/i.test(input.color))
+    await db.query('update users set color = $1 where id = $2', [input.color, user.id])
+  if (input.password !== undefined) {
+    const password = checkPassword(input.password)
+    const r = await db.query('select password_hash from users where id = $1', [user.id])
+    if (!(await verifyPassword(String(input.currentPassword ?? ''), r.rows[0].password_hash)))
+      throw badRequest('Your current password is not right.')
+    await db.query('update users set password_hash = $1 where id = $2', [await hashPassword(password), user.id])
+    // Every other session ends when the password changes.
+    await db.query('delete from sessions where user_id = $1 and token_hash <> $2', [user.id, keepToken ? sha256(keepToken) : ''])
+  }
+}
+
+export async function createApiToken(db: Db, user: User, name: unknown): Promise<{ id: string; token: string }> {
+  const n =
+    String(name ?? '')
+      .trim()
+      .slice(0, 80) || 'Token'
+  const token = newToken('ddk_')
+  const id = newId()
+  await db.query('insert into api_tokens (id, user_id, name, token_hash) values ($1, $2, $3, $4)', [id, user.id, n, sha256(token)])
+  return { id, token }
+}
+
+export async function listConnections(db: Db, user: User) {
+  const tokens = await db.query('select id, name, created_at, last_used_at from api_tokens where user_id = $1 order by created_at', [
+    user.id,
+  ])
+  const apps = await db.query(
+    `select id, client_name as name, scope, created_at, last_used_at from oauth_tokens
+     where user_id = $1 and refresh_expires_at > now() order by created_at`,
+    [user.id],
+  )
+  return { tokens: tokens.rows, apps: apps.rows }
+}
+
+export async function removeConnection(db: Db, user: User, kind: 'token' | 'app', id: string) {
+  const table = kind === 'token' ? 'api_tokens' : 'oauth_tokens'
+  await db.query(`delete from ${table} where id = $1 and user_id = $2`, [id, user.id])
+}

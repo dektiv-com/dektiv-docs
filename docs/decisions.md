@@ -1,0 +1,55 @@
+# Decisions
+
+Dektiv Docs was built on 26 December 2026 from one instruction: build our own replacement for the document side of Notion, in a public repository, and make every decision along the way. Each decision below was made by Claude Code, not by the founders. Any of them can be changed.
+
+## Scope
+
+1. Build the document side of Notion only: pages, the editor, databases and their views, comments, history, search, sharing, import and export. Email, the calendar app and AI features are left out. Reason: that is what the instruction asked for. Calendar and board views of a database count as documents and are included.
+2. Include an MCP server from the start. Reason: the tool this replaces was ruled out because its free edition had no MCP, so editing through an AI app is a requirement and not an extra.
+3. One workspace per installation. Reason: the first users are two people in one company. More workspaces would add a permission layer nobody needs yet.
+
+## Stack
+
+4. One Node process and one PostgreSQL database. Reason: it is the cheapest thing to host and the same shape as Dektiv's other services, so nothing new has to be learned to run it.
+5. Hono for HTTP, `pg` with plain SQL migrations, no ORM. Reason: the same choices as the Dektiv accounts service, and the queries that matter here (page trees, search) are easier to read as SQL.
+6. TipTap for the editor, with Yjs and Hocuspocus for live editing. Reason: writing a block editor and a merge algorithm from nothing would take months. These are open source, widely used and under permissive licences.
+7. React and Vite for the web app, with one hand-written stylesheet and no component library. Reason: the editor already depends on React node views, and a small stylesheet using `light-dark()` covers both colour schemes without a build step for styles.
+8. The editor schema, database filtering, sorting, grouping and formulas live in `shared/` and run on both sides. Reason: a view must show the same rows in the browser and through MCP, and the server must understand every block to turn Markdown into a page.
+
+## Data
+
+9. The source of truth for a page's content is its Yjs document, stored as bytes. The server also keeps the content as JSON and as plain text. Reason: the Yjs document merges simultaneous edits. The JSON makes exports and history cheap, and the text feeds search.
+10. Search uses PostgreSQL full text search with the `simple` configuration. Reason: no second service to run, and `simple` does not assume the text is English.
+11. A database is a page, and its rows are child pages with their property values in one JSON column keyed by property id. Reason: rows need page content, comments and history like any other page, and keying by id means renaming a property touches nothing else.
+12. Filtering and sorting run in application code, not SQL. Reason: formulas and rollups have to be computed before they can be filtered on, and a workspace this size holds hundreds of rows per database, not millions. This is the first thing to revisit if a database grows past a few thousand rows.
+13. Formulas use a small language written for this app and are never passed to `eval`. Reason: a formula is text that any member, or an AI app, can write.
+14. Files are stored in PostgreSQL, 25 MB each at most. Reason: one thing to back up and no bucket to set up. Move files to object storage if the database grows past a few gigabytes.
+15. A version of a page is saved at most every ten minutes while it changes, and the newest 100 are kept. Reason: enough to undo a bad afternoon without the history growing without limit.
+16. Deleting moves a page and everything under it to the trash. Only "Delete for good" removes data. Reason: an AI app can delete pages too, and a mistake must be reversible.
+
+## Sign-in and permissions
+
+17. The app has its own sign-in: email and password, with scrypt hashes. The first account owns the workspace. Reason: Dektiv's accounts service could have held sign-in, but registering a new app there needs a setting this build could not change, and a public project should run without another service. Sign-in through an OpenID Connect provider can be added later.
+18. No email is sent. An owner makes an invitation link and passes it on, and makes a new sign-in link for a member who forgot their password. Reason: sending email needs a provider and a domain, which would make the app harder to host. The cost is that a lone owner who forgets their password has to reset it in the database.
+19. Every member can see and edit every page, except pages in someone's Private section. A page inherits privacy from the page above it. Reason: this is how a two-person workspace is used. Per-page guests and groups are not built.
+20. A public link gives read-only access to a page and its sub pages, under a long random id. Reason: sharing one document with an outsider is common, and read-only keeps the risk small.
+21. Only the SHA-256 of a session, invitation, API or OAuth token is stored. Reason: a leaked database then gives nobody a working token.
+22. Requests that change data must carry the app's own origin. Reason: it stops other sites from acting with a member's cookie without needing a token in every form.
+23. Uploaded files are sent as downloads, except common picture types. Reason: an uploaded HTML or SVG file shown in the app's own origin could run script as the member viewing it.
+
+## MCP
+
+24. The MCP server speaks streamable HTTP without server-side sessions. Reason: every call carries its own token, so the server can restart or scale without breaking a connected app.
+25. Apps sign in with OAuth 2.1: dynamic client registration, PKCE, a consent page, and refresh tokens that change on each use. Personal API tokens exist for tools that cannot open a browser. Reason: this is what the MCP specification asks of a remote server and what Claude's custom connectors expect.
+26. An app acts as the member who approved it, with `read` and `write` scopes, and its edits are recorded under that member's name. Reason: there is one set of permission rules to get right, not two.
+27. Page content crosses MCP as Markdown. Blocks Markdown has no syntax for are written as `:::name {attributes}` so that reading a page and writing it back loses nothing. Reason: language models read and write Markdown well, and a lossy round trip would quietly damage pages.
+28. Edits made through MCP go through the same live document as the browser. Reason: a person with the page open sees the change at once, and the two never overwrite each other.
+
+## Import and export
+
+29. Import takes Markdown, CSV and zip files, including Notion's "Markdown & CSV" export. Column types in a CSV file are guessed from the values. Reason: an export file needs no Notion API key and works for any other source too. Comments, history and view settings do not come across.
+30. Export gives Markdown, HTML, CSV, or a zip of a page with everything under it. Reason: nobody should be locked in to this app either.
+
+## Not built
+
+Synced blocks, maths blocks, buttons, forms, charts, automations, per-page guest and group permissions, email notifications, sign-in through another provider, an importer that uses the Notion API, and a mobile app.

@@ -164,8 +164,10 @@ export const UserMention = Mention.configure({
 })
 
 // Extensions that define the schema. The browser adds editing behaviour on top (see web/src/editor).
-export function schemaExtensions(opts: { collaboration?: boolean; codeBlock?: AnyExtension } = {}): AnyExtension[] {
-  return [
+export function schemaExtensions(
+  opts: { collaboration?: boolean; codeBlock?: AnyExtension; overrides?: Record<string, AnyExtension> } = {},
+): AnyExtension[] {
+  const list: AnyExtension[] = [
     StarterKit.configure({
       undoRedo: opts.collaboration ? false : {},
       ...(opts.codeBlock ? { codeBlock: false as const } : {}),
@@ -196,4 +198,6 @@ export function schemaExtensions(opts: { collaboration?: boolean; codeBlock?: An
     UserMention,
     CommentMark,
   ]
+  // The browser swaps in versions of some nodes that draw themselves with React.
+  return list.map((e) => opts.overrides?.[e.name] ?? e)
 }

@@ -1,0 +1,220 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <title>Slate: documents and databases that Claude can read and write</title>
+    <meta
+      name="description"
+      content="Slate is an open source workspace for pages and databases that you host yourself. It has an MCP server built in, so Claude can search, write and answer comments in it."
+    />
+    <link rel="canonical" href="https://slate.dektiv.com/" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="/style.css" />
+  </head>
+  <body>
+    <a class="skip" href="#main">Skip to the content</a>
+    <header class="top">
+      <a class="brand" href="/" aria-label="Slate home">
+        <img src="/favicon.svg" alt="" width="26" height="26" />
+        <span>Slate</span>
+      </a>
+      <nav aria-label="Site">
+        <a href="#claude">Claude</a>
+        <a href="#app">The app</a>
+        <a href="#host">Host it</a>
+        <a href="https://help.slate.dektiv.com/">Help</a>
+        <a href="https://github.com/dektiv-com/dektiv-docs">GitHub</a>
+      </nav>
+    </header>
+
+    <main id="main">
+      <section class="hero">
+        <div class="hero-text">
+          <h1>Documents and databases you host yourself, that Claude can read and write</h1>
+          <p class="lead">
+            Slate is an open source workspace for pages and databases. It has an MCP server built in, so Claude works in it as you: it finds
+            pages, writes new ones, fills in databases and answers comments.
+          </p>
+          <p class="actions">
+            <a class="button primary" href="https://help.slate.dektiv.com/">Read the help pages</a>
+            <a class="button" href="https://github.com/dektiv-com/dektiv-docs">Get the code on GitHub</a>
+          </p>
+        </div>
+
+        <figure class="board" aria-labelledby="board-caption">
+          <div class="chat">
+            <p class="who">You, in Claude</p>
+            <p class="bubble">
+              Make a launch checklist in Slate as a database. Group it by status and add the five tasks from my notes page.
+            </p>
+            <ul class="calls" aria-label="What Claude did in Slate">
+              <li><code>search</code> found "Launch notes"</li>
+              <li><code>get_page</code> read it</li>
+              <li><code>create_database</code> made "Launch checklist"</li>
+              <li><code>create_rows</code> added 5 rows</li>
+              <li><code>create_view</code> added a board by status</li>
+            </ul>
+            <p class="who">Claude</p>
+            <p class="bubble answer">Done. The checklist is under Launch notes, with a board grouped by status.</p>
+          </div>
+          <div class="page">
+            <p class="page-title">Launch checklist</p>
+            <div class="columns">
+              <div>
+                <p class="col-name"><span class="dot todo"></span>To do</p>
+                <p class="card">Write the release note</p>
+                <p class="card">Check the sign-up form on a phone</p>
+              </div>
+              <div>
+                <p class="col-name"><span class="dot doing"></span>In progress</p>
+                <p class="card">Record the demo</p>
+                <p class="card">Price page copy</p>
+              </div>
+              <div>
+                <p class="col-name"><span class="dot done"></span>Done</p>
+                <p class="card">Book the launch date</p>
+              </div>
+            </div>
+          </div>
+          <figcaption id="board-caption">An example, drawn for this page. The tool names are the ones Slate's MCP server has.</figcaption>
+        </figure>
+      </section>
+
+      <section id="claude" class="band">
+        <h2>Three ways to work with Claude</h2>
+        <div class="ways">
+          <article>
+            <h3>Add Slate to Claude as a connector</h3>
+            <p>
+              In Claude, add a custom connector with your Slate address followed by <code>/mcp</code>. Sign in to Slate and approve the
+              request. Claude then sees the pages you can see, and Slate records its edits under your name.
+            </p>
+            <p>
+              <a href="https://help.slate.dektiv.com/s/3483ddb310a3b40c80966c97f802cf4c7847f370350e9cb6/fbd08b9152ea49d0cbf007ed"
+                >How to connect Claude</a
+              >
+            </p>
+          </article>
+          <article>
+            <h3>Ask Claude in a comment</h3>
+            <p>
+              Write <code>@Claude</code> in a comment on a page. Slate starts a Claude Code task, Claude reads the thread, and its answer
+              arrives in the same thread, marked "via Claude". The owner sets this up once.
+            </p>
+            <p>
+              <a href="https://help.slate.dektiv.com/s/3483ddb310a3b40c80966c97f802cf4c7847f370350e9cb6/9c37e26b4f304a865371bfba"
+                >How to set up @Claude</a
+              >
+            </p>
+          </article>
+          <article>
+            <h3>Use a token in Claude Code and other tools</h3>
+            <p>
+              A tool that cannot open a browser to sign in can use a personal API token. Make one in Settings under Connect AI apps and send
+              it as a bearer token to <code>/mcp</code>.
+            </p>
+            <p>
+              <a href="https://help.slate.dektiv.com/s/3483ddb310a3b40c80966c97f802cf4c7847f370350e9cb6/32e7a6c4b5b95dbe16627750"
+                >How to use a token</a
+              >
+            </p>
+          </article>
+        </div>
+
+        <div class="can">
+          <h3>What Claude can do once it is connected</h3>
+          <ul>
+            <li>Search every page you can see, and read a page as Markdown.</li>
+            <li>Create, change, move, delete and restore pages.</li>
+            <li>Create a database, add properties, and add or change rows.</li>
+            <li>Query a database with filters and sorts, and make views.</li>
+            <li>Read comments, reply to them and resolve them.</li>
+          </ul>
+          <p>
+            Sign-in for apps follows OAuth 2.1 with dynamic client registration and PKCE. An app gets read access, write access or both, and
+            you can disconnect it in Settings at any time.
+          </p>
+        </div>
+      </section>
+
+      <section id="app">
+        <h2>What is in the app</h2>
+        <dl class="features">
+          <div>
+            <dt>Pages</dt>
+            <dd>Pages nest inside pages. Each member has a private section. Several people can edit a page at once.</dd>
+          </div>
+          <div>
+            <dt>Editor</dt>
+            <dd>Type <code>/</code> for a block. Headings, lists, to-dos, toggles, callouts, code, tables, columns, pictures and files.</dd>
+          </div>
+          <div>
+            <dt>Databases</dt>
+            <dd>
+              Rows are pages with properties. Six views: table, board, list, gallery, calendar and timeline. Formulas, relations and
+              rollups.
+            </dd>
+          </div>
+          <div>
+            <dt>Comments and history</dt>
+            <dd>Comment on a page or on selected text. Slate keeps the last 100 versions of a page.</dd>
+          </div>
+          <div>
+            <dt>Sharing</dt>
+            <dd>A public link shows a page and its sub pages to anyone, read only. The Slate help pages are served this way.</dd>
+          </div>
+          <div>
+            <dt>Import and export</dt>
+            <dd>Bring in Markdown, CSV, zip files or a Notion export. Take pages out as Markdown, HTML or CSV.</dd>
+          </div>
+        </dl>
+        <p class="note">
+          Slate has no email, calendar or AI features of its own. It does not yet have synced blocks, forms, charts, automations or per-page
+          guest permissions.
+        </p>
+      </section>
+
+      <section id="host" class="band">
+        <h2>Host it yourself</h2>
+        <div class="host">
+          <div>
+            <p>
+              Slate is one Node process and one PostgreSQL database. Files are stored in the database, so there is no volume or bucket to
+              set up. The first person to open a new install creates the owner account.
+            </p>
+            <p>You need Node 22 or newer, pnpm and PostgreSQL 14 or newer. Serve it over HTTPS and back up the database.</p>
+            <p>
+              <a href="https://help.slate.dektiv.com/s/3483ddb310a3b40c80966c97f802cf4c7847f370350e9cb6/0f8ea2949bbdf797ac617354"
+                >Read the hosting guide</a
+              >
+            </p>
+          </div>
+          <pre><code>pnpm install --frozen-lockfile
+pnpm build
+DATABASE_URL=postgres://localhost/slate \
+BASE_URL=https://docs.example.com \
+node dist/main.js</code></pre>
+        </div>
+      </section>
+
+      <section id="help">
+        <h2>Help</h2>
+        <p class="lead small">
+          The help pages are written in Slate and served by a copy of the app at
+          <a href="https://help.slate.dektiv.com/">help.slate.dektiv.com</a>. They cover the first steps, pages and databases, connecting
+          Claude, the @Claude mention and hosting.
+        </p>
+      </section>
+    </main>
+
+    <footer>
+      <p>Slate is built by <a href="https://dektiv.com/">Dektiv Ltd</a> and published under the MIT licence.</p>
+      <p>
+        <a href="https://github.com/dektiv-com/dektiv-docs">GitHub</a>
+        <a href="https://help.slate.dektiv.com/">Help</a>
+      </p>
+    </footer>
+  </body>
+</html>

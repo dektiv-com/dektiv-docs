@@ -134,6 +134,7 @@ Serve it over HTTPS. Back up the database: it holds every page, file and account
 - `web/`: React, Vite and TipTap, with one hand-written stylesheet.
 - `shared/`: the editor schema, database filtering, sorting and formulas, used by both sides.
 - `test/`: Vitest tests that run the HTTP API and the MCP server against a real database.
+- `site/`: the public website, plain HTML and CSS with no script. It is served as static files by its own service.
 
 The decisions behind this, with the reason for each, are in [docs/decisions.md](docs/decisions.md).
 

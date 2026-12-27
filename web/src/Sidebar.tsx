@@ -1,10 +1,23 @@
 import { useMemo, useRef, useState } from 'react'
 import { del, post, put } from './api.ts'
 import { ImportDialog } from './Import.tsx'
-import { getState, loadFavorites, navigate, pageIcon, pageTitle, usePath, useStore, type PageSummary } from './store.ts'
+import {
+  currentWorkspace,
+  getState,
+  loadFavorites,
+  loadWorkspaces,
+  navigate,
+  pageIcon,
+  pageTitle,
+  switchWorkspace,
+  usePath,
+  useStore,
+  type PageSummary,
+  type Workspace,
+} from './store.ts'
 import { anchorOf, guard, Icon, MenuDivider, MenuItem, Popover, toast, type Anchor } from './ui.tsx'
 
-const EXPANDED_KEY = 'dd.expanded'
+const EXPANDED_KEY = 'slate.expanded'
 const readExpanded = (): Set<string> => {
   try {
     return new Set(JSON.parse(localStorage.getItem(EXPANDED_KEY) ?? '[]'))
@@ -20,13 +33,38 @@ export async function createPage(input: {
   title?: string
   templateId?: string
 }) {
-  const r = await guard(post('/pages', input))
+  // A top-level page goes in the workspace on screen. A sub page goes where its parent is.
+  const r = await guard(post('/pages', input.parentId ? input : { ...input, workspaceId: getState().workspaceId }))
   if (r) navigate(`/p/${r.id}`)
   return r?.id as string | undefined
 }
 
+// The square beside a workspace name: its emoji, or the first letter of its name.
+// Each workspace keeps one of these colours, picked from its id, so two with the same first letter look different.
+const TILE_COLORS = ['#334155', '#3f5f8a', '#3d7a6c', '#8a5a44', '#6b5b95', '#8c6a1f']
+export function WorkspaceTile({ workspace, size = 22 }: { workspace: Pick<Workspace, 'id' | 'name' | 'icon'>; size?: number }) {
+  const background = TILE_COLORS[parseInt(workspace.id.slice(-4), 16) % TILE_COLORS.length] ?? TILE_COLORS[0]
+  return (
+    <span className="workspace-tile" style={{ width: size, height: size, fontSize: size * 0.55, background }} aria-hidden="true">
+      {workspace.icon || workspace.name.trim().charAt(0).toUpperCase() || '?'}
+    </span>
+  )
+}
+
+export async function newWorkspace() {
+  const name = prompt('Name of the new workspace')?.trim()
+  if (!name) return
+  const r = await guard(post('/workspaces', { name }))
+  if (!r) return
+  await loadWorkspaces()
+  await switchWorkspace(r.id)
+  navigate('/')
+}
+
 export function Sidebar({ onSearch }: { onSearch: () => void }) {
   const tree = useStore((s) => s.tree)
+  const workspaces = useStore((s) => s.workspaces)
+  const workspace = useStore(currentWorkspace)
   const user = useStore((s) => s.user)!
   const favorites = useStore((s) => s.favorites)
   const path = usePath()
@@ -95,19 +133,57 @@ export function Sidebar({ onSearch }: { onSearch: () => void }) {
           currentId={currentId}
         />
       ))}
-      {!list.length && <div className="side-empty">{isPrivate ? 'Pages only you can see.' : 'No pages yet.'}</div>}
+      {!list.length && (
+        <div className="side-empty">
+          {isPrivate ? 'Pages only you can see.' : 'No pages yet. Everyone in this workspace sees pages here.'}
+        </div>
+      )}
     </div>
   )
 
   return (
     <nav className="sidebar" aria-label="Pages">
-      <button type="button" className="workspace" onClick={(e) => setUserMenu(anchorOf(e.currentTarget))}>
-        <img src="/favicon.svg" alt="" width="22" height="22" />
-        <span className="grow">Dektiv Docs</span>
+      <button
+        type="button"
+        className="workspace"
+        aria-label={`Workspace: ${workspace?.name ?? 'none'}. Switch workspace or open settings`}
+        onClick={(e) => setUserMenu(anchorOf(e.currentTarget))}
+      >
+        {workspace ? <WorkspaceTile workspace={workspace} /> : <img src="/favicon.svg" alt="" width="22" height="22" />}
+        <span className="grow workspace-name">{workspace?.name ?? 'Slate'}</span>
         <Icon name="down" size={14} />
       </button>
       {userMenu && (
-        <Popover anchor={userMenu} onClose={() => setUserMenu(null)} width={240}>
+        <Popover anchor={userMenu} onClose={() => setUserMenu(null)} width={260}>
+          <div className="menu-heading">Workspaces</div>
+          {workspaces.map((w) => (
+            <button
+              type="button"
+              key={w.id}
+              className={`menu-item workspace-item ${w.id === workspace?.id ? 'current' : ''}`}
+              aria-current={w.id === workspace?.id ? 'true' : undefined}
+              onClick={async () => {
+                setUserMenu(null)
+                await switchWorkspace(w.id)
+                navigate('/')
+              }}
+            >
+              <WorkspaceTile workspace={w} size={20} />
+              <span className="grow workspace-name">{w.name}</span>
+              {w.id === workspace?.id && <Icon name="check" size={14} />}
+            </button>
+          ))}
+          {user.role === 'owner' && (
+            <>
+              <MenuItem icon="plus" onClick={() => (setUserMenu(null), newWorkspace())}>
+                New workspace
+              </MenuItem>
+              <MenuItem icon="settings" onClick={() => (setUserMenu(null), navigate('/settings/workspaces'))}>
+                Manage workspaces
+              </MenuItem>
+            </>
+          )}
+          <MenuDivider />
           <div className="menu-heading">{user.email}</div>
           <MenuItem icon="settings" onClick={() => (setUserMenu(null), navigate('/settings/account'))}>
             Settings
@@ -156,7 +232,7 @@ export function Sidebar({ onSearch }: { onSearch: () => void }) {
             ))}
           </div>
         )}
-        {section('Workspace', shared, false)}
+        {section('Shared', shared, false)}
         {section('Private', mine, true)}
       </div>
       <div className="side-actions bottom">
@@ -173,7 +249,7 @@ export function Sidebar({ onSearch }: { onSearch: () => void }) {
 }
 
 function dropOnSection(e: React.DragEvent, isPrivate: boolean) {
-  const id = e.dataTransfer.getData('application/x-dd-page')
+  const id = e.dataTransfer.getData('application/x-slate-page')
   if (!id || (e.target as Element).closest('.tree-row')) return
   e.preventDefault()
   guard(post(`/pages/${id}/move`, { parentId: null, private: isPrivate }))
@@ -210,7 +286,7 @@ function TreeItem({
     return y < 0.28 ? 'before' : y > 0.72 ? 'after' : 'inside'
   }
   const onDrop = (e: React.DragEvent) => {
-    const id = e.dataTransfer.getData('application/x-dd-page')
+    const id = e.dataTransfer.getData('application/x-slate-page')
     const z = zoneOf(e)
     setZone(null)
     if (!id || id === page.id) return
@@ -237,11 +313,11 @@ function TreeItem({
         style={{ paddingLeft: 6 + depth * 14 }}
         draggable
         onDragStart={(e) => {
-          e.dataTransfer.setData('application/x-dd-page', page.id)
+          e.dataTransfer.setData('application/x-slate-page', page.id)
           e.dataTransfer.effectAllowed = 'move'
         }}
         onDragOver={(e) => {
-          if (!e.dataTransfer.types.includes('application/x-dd-page')) return
+          if (!e.dataTransfer.types.includes('application/x-slate-page')) return
           e.preventDefault()
           setZone(zoneOf(e))
         }}
@@ -336,6 +412,7 @@ export function PageMenu({
   extra?: React.ReactNode
 }) {
   const isFav = getState().favorites.some((f) => f.id === page.id)
+  const others = getState().workspaces.filter((w) => w.id !== getState().workspaceId)
   const act = (fn: () => Promise<unknown>) => async () => {
     onClose()
     await guard(fn())
@@ -365,7 +442,7 @@ export function PageMenu({
       </MenuItem>
       {!page.parentId && (
         <MenuItem icon="lock" onClick={act(() => post(`/pages/${page.id}/move`, { parentId: null, private: !page.privateTo }))}>
-          {page.privateTo ? 'Move to Workspace' : 'Move to Private'}
+          {page.privateTo ? 'Move to Shared' : 'Move to Private'}
         </MenuItem>
       )}
       {page.parentId && (
@@ -373,6 +450,19 @@ export function PageMenu({
           Move to the top level
         </MenuItem>
       )}
+      {others.map((w) => (
+        <MenuItem
+          key={w.id}
+          icon="move"
+          onClick={act(async () => {
+            await post(`/pages/${page.id}/move`, { workspaceId: w.id })
+            toast(`Moved to ${w.name}`)
+            if (location.pathname === `/p/${page.id}`) navigate('/')
+          })}
+        >
+          Move to {w.name}
+        </MenuItem>
+      ))}
       {extra}
       <MenuDivider />
       <MenuItem

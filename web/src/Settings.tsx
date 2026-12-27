@@ -1,17 +1,19 @@
 import { useEffect, useState, type FormEvent } from 'react'
-import { del, get, patch, post } from './api.ts'
-import { loadMembers, navigate, setState, useLive, useStore, type Member } from './store.ts'
+import { del, get, patch, post, put } from './api.ts'
+import { newWorkspace, WorkspaceTile } from './Sidebar.tsx'
+import { loadMembers, loadWorkspaces, navigate, setState, useLive, useStore, type Member, type Workspace } from './store.ts'
 import { Avatar, guard, timeAgo, toast } from './ui.tsx'
 
 const SECTIONS = [
   ['account', 'My account'],
+  ['workspaces', 'Workspaces'],
   ['members', 'Members'],
   ['connections', 'Connect AI apps'],
 ] as const
 
 export function Settings({ section }: { section: string }) {
   useEffect(() => {
-    document.title = 'Settings · Dektiv Docs'
+    document.title = 'Settings · Slate'
   }, [])
   return (
     <div className="page-scroll">
@@ -31,7 +33,15 @@ export function Settings({ section }: { section: string }) {
             </button>
           ))}
         </div>
-        {section === 'members' ? <Members /> : section === 'connections' ? <Connections /> : <Account />}
+        {section === 'workspaces' ? (
+          <Workspaces />
+        ) : section === 'members' ? (
+          <Members />
+        ) : section === 'connections' ? (
+          <Connections />
+        ) : (
+          <Account />
+        )}
       </div>
     </div>
   )
@@ -121,8 +131,130 @@ function Account() {
   )
 }
 
+function Workspaces() {
+  const user = useStore((s) => s.user)!
+  const workspaces = useStore((s) => s.workspaces)
+  const members = useStore((s) => s.members)
+  const isOwner = user.role === 'owner'
+  return (
+    <div className="settings">
+      <section>
+        <h2>Workspaces</h2>
+        <p className="muted small">
+          A workspace is a set of pages with its own members. Someone who is not in a workspace cannot see it, search it or open its pages.
+          Owners can open every workspace.
+        </p>
+        {workspaces.map((w) => (
+          <WorkspaceCard key={w.id} workspace={w} members={members} isOwner={isOwner} only={workspaces.length === 1} />
+        ))}
+        {workspaces.length === 0 && <p className="muted">You are not in a workspace yet.</p>}
+        {isOwner ? (
+          <button type="button" className="btn primary" onClick={newWorkspace}>
+            New workspace
+          </button>
+        ) : (
+          <p className="muted">Only an owner can make or change a workspace.</p>
+        )}
+      </section>
+    </div>
+  )
+}
+
+function WorkspaceCard({
+  workspace,
+  members,
+  isOwner,
+  only,
+}: {
+  workspace: Workspace
+  members: Member[]
+  isOwner: boolean
+  only: boolean
+}) {
+  const [name, setName] = useState(workspace.name)
+  const [icon, setIcon] = useState(workspace.icon ?? '')
+  useEffect(() => {
+    setName(workspace.name)
+    setIcon(workspace.icon ?? '')
+  }, [workspace.name, workspace.icon])
+  const people = members.filter((m) => !m.deactivated_at)
+  const inside = (m: Member) => m.role === 'owner' || workspace.memberIds.includes(m.id)
+  const save = async (e: FormEvent) => {
+    e.preventDefault()
+    if ((await guard(patch(`/workspaces/${workspace.id}`, { name, icon: icon.trim() || null }))) === undefined) return
+    await loadWorkspaces()
+    toast('Saved')
+  }
+  return (
+    <div className="workspace-card">
+      <div className="workspace-card-head">
+        <WorkspaceTile workspace={{ id: workspace.id, name, icon: icon.trim() || null }} size={32} />
+        {isOwner ? (
+          <form className="inline-form grow" onSubmit={save}>
+            <input
+              className="icon-input"
+              value={icon}
+              onChange={(e) => setIcon(e.target.value)}
+              maxLength={8}
+              placeholder="🙂"
+              aria-label={`Emoji for ${workspace.name}`}
+              title="An emoji shown beside the name. Leave empty to show the first letter."
+            />
+            <input value={name} onChange={(e) => setName(e.target.value)} maxLength={80} required aria-label="Workspace name" />
+            <button className="btn small" disabled={name.trim() === workspace.name && icon.trim() === (workspace.icon ?? '')}>
+              Save
+            </button>
+            <button
+              type="button"
+              className="btn small danger"
+              disabled={only}
+              title={only ? 'This is the only workspace.' : 'Only an empty workspace can be deleted.'}
+              onClick={async () => {
+                if (!confirm(`Delete the workspace “${workspace.name}”? This works only when it has no pages, also none in its trash.`))
+                  return
+                if ((await guard(del(`/workspaces/${workspace.id}`))) === undefined) return
+                await loadWorkspaces()
+                toast('Workspace deleted')
+              }}
+            >
+              Delete
+            </button>
+          </form>
+        ) : (
+          <strong className="grow">{workspace.name}</strong>
+        )}
+      </div>
+      <div className="workspace-people">
+        <span className="label">Who can open it</span>
+        {people.map((m) => (
+          <label key={m.id} className="check-row">
+            <input
+              type="checkbox"
+              checked={inside(m)}
+              disabled={!isOwner || m.role === 'owner'}
+              onChange={async (e) => {
+                await guard(put(`/workspaces/${workspace.id}/members/${m.id}`, { on: e.target.checked }))
+                loadWorkspaces()
+              }}
+            />
+            <Avatar name={m.name} color={m.color} size={20} />
+            <span>
+              {m.name} {m.role === 'owner' && <span className="muted small">owner, opens every workspace</span>}
+            </span>
+          </label>
+        ))}
+      </div>
+    </div>
+  )
+}
+
 function Members() {
   const user = useStore((s) => s.user)!
+  const workspaces = useStore((s) => s.workspaces)
+  const current = useStore((s) => s.workspaceId)
+  const [joins, setJoins] = useState<string[] | null>(null)
+  // A new member joins the workspace on screen unless the owner ticks others.
+  const chosen = joins ?? (current ? [current] : [])
   const [data, setData] = useState<{
     members: Member[]
     invites: Array<{ id: string; email: string; role: string; expires_at: string }>
@@ -132,7 +264,7 @@ function Members() {
   useLive('members', undefined, () => get('/members'), setData, [])
   const isOwner = user.role === 'owner'
   const invite = async (address: string, role = 'member') => {
-    const r = await guard(post('/invites', { email: address, role }))
+    const r = await guard(post('/invites', { email: address, role, workspaceIds: chosen }))
     if (r) setLink({ email: address, link: r.link })
   }
   return (
@@ -147,7 +279,18 @@ function Members() {
                 <div>
                   {m.name} {m.id === user.id && <span className="muted small">(you)</span>}
                 </div>
-                <div className="muted small">{m.email}</div>
+                <div className="muted small">
+                  {m.email}
+                  {workspaces.length > 1 &&
+                    ` · ${
+                      m.role === 'owner'
+                        ? 'every workspace'
+                        : workspaces
+                            .filter((w) => m.workspace_ids.includes(w.id))
+                            .map((w) => w.name)
+                            .join(', ') || 'no workspace'
+                    }`}
+                </div>
               </div>
               <span className="tag">{m.deactivated_at ? 'Removed' : m.role === 'owner' ? 'Owner' : 'Member'}</span>
               {isOwner && m.id !== user.id && (
@@ -212,6 +355,22 @@ function Members() {
             />
             <button className="btn primary">Make invite link</button>
           </form>
+          {workspaces.length > 1 && (
+            <fieldset className="join-list">
+              <legend className="label">Workspaces they join</legend>
+              {workspaces.map((w) => (
+                <label key={w.id} className="check-row">
+                  <input
+                    type="checkbox"
+                    checked={chosen.includes(w.id)}
+                    onChange={(e) => setJoins(e.target.checked ? [...chosen, w.id] : chosen.filter((id) => id !== w.id))}
+                  />
+                  {w.name}
+                </label>
+              ))}
+              <span className="muted small">Change this later under Workspaces.</span>
+            </fieldset>
+          )}
           {link && (
             <div className="notice">
               <div>
@@ -271,8 +430,8 @@ function Connections() {
       <section>
         <h2>MCP server</h2>
         <p>
-          An AI app such as Claude can read and edit this workspace as you, through the Model Context Protocol. Add this address as a custom
-          connector in the app, then approve it on the page that opens.
+          An AI app such as Claude can read and edit your workspaces as you, through the Model Context Protocol. Add this address as a
+          custom connector in the app, then approve it on the page that opens.
         </p>
         <div className="copy-row">
           <input readOnly value={data.mcpUrl} onFocus={(e) => e.target.select()} aria-label="MCP server address" />
@@ -285,7 +444,8 @@ function Connections() {
           </button>
         </div>
         <p className="muted small">
-          A connected app sees what you see, including your Private pages, and its edits are recorded under your name.
+          A connected app sees what you see in every workspace you are in, including your Private pages, and its edits are recorded under
+          your name. Its tools take a workspace name, so you can tell it to work in one workspace only.
         </p>
       </section>
       <section>
@@ -351,7 +511,7 @@ function Connections() {
                 Copy
               </button>
             </div>
-            <pre className="code-sample">{`claude mcp add --transport http dektiv-docs ${data.mcpUrl} \\\n  --header "Authorization: Bearer <token>"`}</pre>
+            <pre className="code-sample">{`claude mcp add --transport http slate ${data.mcpUrl} \\\n  --header "Authorization: Bearer <token>"`}</pre>
           </div>
         )}
       </section>

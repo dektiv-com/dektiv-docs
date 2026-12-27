@@ -1,12 +1,12 @@
 # Decisions
 
-Dektiv Docs was built on 26 December 2026 from one instruction: build our own replacement for the document side of Notion, in a public repository, and make every decision along the way. Each decision below was made by Claude Code, not by the founders. Any of them can be changed.
+Slate was built on 26 December 2026, under the name Dektiv Docs, from one instruction: build our own replacement for the document side of Notion, in a public repository, and make every decision along the way. Each decision below was made by Claude Code, not by the founders. Any of them can be changed.
 
 ## Scope
 
 1. Build the document side of Notion only: pages, the editor, databases and their views, comments, history, search, sharing, import and export. Email, the calendar app and AI features are left out. Reason: that is what the instruction asked for. Calendar and board views of a database count as documents and are included.
 2. Include an MCP server from the start. Reason: the tool this replaces was ruled out because its free edition had no MCP, so editing through an AI app is a requirement and not an extra.
-3. One workspace per installation. Reason: the first users are two people in one company. More workspaces would add a permission layer nobody needs yet.
+3. One workspace per installation. Reason: the first users are two people in one company. More workspaces would add a permission layer nobody needs yet. Replaced by decision 37 on 27 December 2026.
 
 ## Stack
 
@@ -55,6 +55,19 @@ Dektiv Docs was built on 26 December 2026 from one instruction: build our own re
 33. Import takes Markdown, CSV and zip files, including Notion's "Markdown & CSV" export. Column types in a CSV file are guessed from the values. Reason: an export file needs no Notion API key and works for any other source too. Comments, history and view settings do not come across.
 34. Export gives Markdown, HTML, CSV, or a zip of a page with everything under it. Reason: nobody should be locked in to this app either.
 
+## Name and workspaces
+
+The founder asked for these on 27 December 2026: a new name, "Slate", with no "Dektiv" in it, a more generic design, and more than one workspace. How each was done is Claude Code's decision.
+
+36. The product is called Slate everywhere a person or an AI app sees it: the pages, the MCP server name, the package and the repository. The look uses cool grey and one slate blue accent, with a plain two-line mark, so it carries no company's colours. The session cookie is now `slate_session` and the old `dd_session` is still read. New API tokens start with `slate_` and old `ddk_` tokens still work, because a token is matched by its hash. Reason: an open source tool should not carry its first user's name, and nobody should be signed out or have a connection broken by a rename.
+37. One install holds many workspaces. A page has a `workspace_id`, and a sub page, row, comment or file belongs to the workspace of the page above it. Page ids and `/p/<id>` addresses did not change, so old links, comments and connected apps keep working. An install that had pages got one workspace holding all of them, with every member in it. Reason: the founder runs two lines of work and wants their pages kept apart in one place.
+38. A workspace has its own members. An owner can open every workspace, and a member only the ones they were added to. A page in another workspace answers "does not exist", the same as someone else's private page. Reason: without separate members a workspace would only be a top-level folder. Owners see everything because they manage the install and can add themselves anyway.
+39. The roles stay as they were: owner and member, for the whole install. There is no owner of a single workspace. Reason: two roles are enough for a small team, and a third can be added when someone needs to manage one workspace without running the install.
+40. The web app shows one workspace at a time and remembers it in the browser. Opening a page by its link switches the sidebar to that page's workspace. Reason: mixing two workspaces in one list is what the separation is meant to avoid.
+41. MCP tools take a `workspace` argument, by id or name, and there is a `list_workspaces` tool. Without the argument, search and listing cover every workspace the member is in, and a new top-level page needs one named when there is a choice. The server does not tie a token to one workspace. Reason: one connection per person is simpler to set up than one per workspace, and an app told which workspace to use can pass it on each call. A token limited to one workspace is the next step if an app must be held to one.
+42. Only an empty workspace can be deleted, and pages in its trash count. Reason: deleting a workspace should never be the step that loses pages.
+43. A member sees the owners and the people who share a workspace with them, not everyone in the install. Reason: the list of who is in a workspace someone cannot open is not theirs to see.
+
 ## Not built
 
-Synced blocks, maths blocks, buttons, forms, charts, automations, per-page guest and group permissions, email notifications, sign-in through another provider, an importer that uses the Notion API, and a mobile app.
+Synced blocks, maths blocks, buttons, forms, charts, automations, per-page guest and group permissions, workspace-level owners, tokens limited to one workspace, email notifications, sign-in through another provider, an importer that uses the Notion API, and a mobile app.

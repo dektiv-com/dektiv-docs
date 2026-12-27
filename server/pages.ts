@@ -7,9 +7,11 @@ import { tx } from './db.ts'
 import { badRequest, forbidden, notFound } from './errors.ts'
 import { newId } from './ids.ts'
 import { docToText, EMPTY_DOC, schema } from './content.ts'
+import { assertAccess, workspaceFor } from './workspaces.ts'
 
 export interface PageSummary {
   id: string
+  workspaceId: string
   parentId: string | null
   kind: 'page' | 'database'
   isRow: boolean
@@ -21,9 +23,10 @@ export interface PageSummary {
   isTemplate: boolean
 }
 
-const SUMMARY = `id, parent_id, kind, is_row, title, icon, position, private_to, public_id is not null as is_public, is_template`
+const SUMMARY = `id, workspace_id, parent_id, kind, is_row, title, icon, position, private_to, public_id is not null as is_public, is_template`
 const summary = (r: Record<string, any>): PageSummary => ({
   id: r.id,
+  workspaceId: r.workspace_id,
   parentId: r.parent_id,
   kind: r.kind,
   isRow: r.is_row,
@@ -35,9 +38,17 @@ const summary = (r: Record<string, any>): PageSummary => ({
   isTemplate: r.is_template,
 })
 
-const visible = (alias = '') => `(${alias}private_to is null or ${alias}private_to = $1)`
+// $1 is the user's id and $2 the ids of the workspaces to look in.
+const visible = (alias = '') => `(${alias}workspace_id = any($2) and (${alias}private_to is null or ${alias}private_to = $1))`
 
-export async function listTree(ctx: Ctx, user: User): Promise<PageSummary[]> {
+// The workspaces a list covers: the one asked for, or every workspace the user may open.
+function scope(user: User, workspaceId?: string | null): string[] {
+  if (!workspaceId) return user.workspaces
+  assertAccess(user, workspaceId)
+  return [workspaceId]
+}
+
+export async function listTree(ctx: Ctx, user: User, workspaceId?: string | null): Promise<PageSummary[]> {
   const r = await ctx.db.query(
     `with recursive t as (
        select * from pages where parent_id is null and deleted_at is null and ${visible()}
@@ -45,13 +56,14 @@ export async function listTree(ctx: Ctx, user: User): Promise<PageSummary[]> {
        select p.* from pages p join t on p.parent_id = t.id where p.deleted_at is null and not p.is_row
      )
      select ${SUMMARY} from t order by position, created_at`,
-    [user.id],
+    [user.id, scope(user, workspaceId)],
   )
   return r.rows.map(summary)
 }
 
 interface PageRow {
   id: string
+  workspace_id: string
   parent_id: string | null
   kind: 'page' | 'database'
   is_row: boolean
@@ -72,21 +84,23 @@ interface PageRow {
   deleted_at: Date | null
 }
 
-const PAGE_COLS = `id, parent_id, kind, is_row, title, icon, cover, props, position, full_width, locked, is_template,
+const PAGE_COLS = `id, workspace_id, parent_id, kind, is_row, title, icon, cover, props, position, full_width, locked, is_template,
   private_to, public_id, created_by, created_at, updated_by, updated_at, deleted_at`
 
-// Loads a page the user may see. Throws 404 for a missing page and for someone else's private page.
+// Loads a page the user may see. Throws 404 for a missing page, a page in a workspace the user is not in,
+// and someone else's private page.
 export async function loadPage(db: Queryable, user: User | null, id: string): Promise<PageRow> {
   const r = await db.query(`select ${PAGE_COLS} from pages where id = $1`, [id])
   const p = r.rows[0] as PageRow | undefined
-  if (!p || (user && p.private_to && p.private_to !== user.id)) throw notFound('That page does not exist.')
+  if (!p || (user && (!user.workspaces.includes(p.workspace_id) || (p.private_to && p.private_to !== user.id))))
+    throw notFound('That page does not exist.')
   return p
 }
 
 export async function canEdit(ctx: Ctx, user: User, id: string): Promise<boolean> {
-  const r = await ctx.db.query('select private_to, deleted_at from pages where id = $1', [id])
+  const r = await ctx.db.query('select workspace_id, private_to, deleted_at from pages where id = $1', [id])
   const p = r.rows[0]
-  return !!p && !p.deleted_at && (!p.private_to || p.private_to === user.id)
+  return !!p && !p.deleted_at && user.workspaces.includes(p.workspace_id) && (!p.private_to || p.private_to === user.id)
 }
 
 export async function ancestors(db: Queryable, id: string) {
@@ -125,6 +139,7 @@ export async function getPage(ctx: Ctx, user: User, id: string) {
   }
   return {
     id: p.id,
+    workspaceId: p.workspace_id,
     parentId: p.parent_id,
     kind: p.kind,
     isRow: p.is_row,
@@ -149,12 +164,17 @@ export async function getPage(ctx: Ctx, user: User, id: string) {
   }
 }
 
-async function nextPosition(db: Queryable, parentId: string | null): Promise<number> {
-  const r = await db.query('select coalesce(max(position), 0) + 1 as n from pages where parent_id is not distinct from $1', [parentId])
+async function nextPosition(db: Queryable, workspaceId: string, parentId: string | null): Promise<number> {
+  const r = await db.query(
+    'select coalesce(max(position), 0) + 1 as n from pages where workspace_id = $1 and parent_id is not distinct from $2',
+    [workspaceId, parentId],
+  )
   return r.rows[0].n
 }
 
 export interface CreatePageInput {
+  // For a top-level page: the workspace it goes in, by id or name. A sub page goes where its parent is.
+  workspaceId?: string | null
   parentId?: string | null
   title?: string
   icon?: string | null
@@ -172,20 +192,22 @@ export async function createPage(ctx: Ctx, user: User, input: CreatePageInput): 
   let privateTo: string | null = input.private ? user.id : null
   let isRow = false
   const parentId = input.parentId || null
+  let workspaceId: string
   if (parentId) {
     const parent = await loadPage(ctx.db, user, parentId)
     if (parent.deleted_at) throw badRequest('That parent page is in the trash.')
+    workspaceId = parent.workspace_id
     privateTo = parent.private_to
     isRow = parent.kind === 'database'
     if (isRow && kind === 'database') throw badRequest('A database row cannot itself be a database.')
-  }
+  } else workspaceId = await workspaceFor(ctx.db, user, input.workspaceId)
   const content = input.content ?? null
   if (content) schema.nodeFromJSON(content).check()
-  const position = input.position ?? (await nextPosition(ctx.db, parentId))
+  const position = input.position ?? (await nextPosition(ctx.db, workspaceId, parentId))
   await tx(ctx.db, async (c) => {
     await c.query(
-      `insert into pages (id, parent_id, kind, is_row, title, icon, props, position, content, content_text, private_to, is_template, created_by, updated_by)
-       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $13)`,
+      `insert into pages (workspace_id, id, parent_id, kind, is_row, title, icon, props, position, content, content_text, private_to, is_template, created_by, updated_by)
+       values ($14, $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $13)`,
       [
         id,
         parentId,
@@ -200,6 +222,7 @@ export async function createPage(ctx: Ctx, user: User, input: CreatePageInput): 
         privateTo,
         !!input.isTemplate,
         user.id,
+        workspaceId,
       ],
     )
     if (kind === 'database') {
@@ -248,6 +271,8 @@ export async function updatePage(ctx: Ctx, user: User, id: string, input: Update
 }
 
 export interface MoveInput {
+  // Moves the page to the top level of another workspace, by id or name. Not used with a parent.
+  workspaceId?: string | null
   parentId?: string | null
   // Put the page just before or after this sibling. Without either it goes last.
   beforeId?: string
@@ -257,15 +282,18 @@ export interface MoveInput {
 
 export async function movePage(ctx: Ctx, user: User, id: string, input: MoveInput) {
   const p = await loadPage(ctx.db, user, id)
-  const parentId = input.parentId === undefined ? p.parent_id : input.parentId || null
+  const crossing = input.workspaceId ? await workspaceFor(ctx.db, user, input.workspaceId) : null
+  const parentId = crossing ? null : input.parentId === undefined ? p.parent_id : input.parentId || null
+  let workspaceId = crossing ?? p.workspace_id
   let privateTo: string | null =
-    input.private === undefined ? (parentId === p.parent_id ? p.private_to : null) : input.private ? user.id : null
+    input.private === undefined ? (parentId === p.parent_id && !crossing ? p.private_to : null) : input.private ? user.id : null
   let isRow = false
   if (parentId) {
     if (parentId === id) throw badRequest('A page cannot be moved into itself.')
     const parent = await loadPage(ctx.db, user, parentId)
     const up = await ancestors(ctx.db, parentId)
     if (up.some((a) => a.id === id)) throw badRequest('A page cannot be moved into one of its own sub pages.')
+    workspaceId = parent.workspace_id
     privateTo = parent.private_to
     isRow = parent.kind === 'database'
     if (isRow && p.kind === 'database') throw badRequest('A database cannot be moved into another database as a row.')
@@ -274,12 +302,12 @@ export async function movePage(ctx: Ctx, user: User, id: string, input: MoveInpu
   const anchorId = input.beforeId ?? input.afterId
   if (anchorId) {
     const sib = await ctx.db.query(
-      `select id, position from pages where parent_id is not distinct from $1 and deleted_at is null and id <> $2
+      `select id, position from pages where workspace_id = $3 and parent_id is not distinct from $1 and deleted_at is null and id <> $2
        order by position, created_at`,
-      [parentId, id],
+      [parentId, id, workspaceId],
     )
     const i = sib.rows.findIndex((s) => s.id === anchorId)
-    if (i < 0) position = await nextPosition(ctx.db, parentId)
+    if (i < 0) position = await nextPosition(ctx.db, workspaceId, parentId)
     else if (input.beforeId) {
       const prev = sib.rows[i - 1]?.position ?? sib.rows[i].position - 2
       position = (prev + sib.rows[i].position) / 2
@@ -287,16 +315,18 @@ export async function movePage(ctx: Ctx, user: User, id: string, input: MoveInpu
       const next = sib.rows[i + 1]?.position ?? sib.rows[i].position + 2
       position = (sib.rows[i].position + next) / 2
     }
-  } else if (parentId === p.parent_id) position = p.position
-  else position = await nextPosition(ctx.db, parentId)
+  } else if (parentId === p.parent_id && workspaceId === p.workspace_id) position = p.position
+  else position = await nextPosition(ctx.db, workspaceId, parentId)
 
   await tx(ctx.db, async (c) => {
     await c.query('update pages set parent_id = $2, position = $3, is_row = $4 where id = $1', [id, parentId, position, isRow])
     await c.query(
       `with recursive t as (select id from pages where id = $1 union all select p.id from pages p join t on p.parent_id = t.id)
-       update pages set private_to = $2 where id in (select id from t)`,
-      [id, privateTo],
+       update pages set private_to = $2, workspace_id = $3 where id in (select id from t)`,
+      [id, privateTo, workspaceId],
     )
+    // A favourite stays with the workspace it was made in.
+    if (workspaceId !== p.workspace_id) await c.query('delete from favorites where page_id = $1', [id])
   })
   ctx.hub.emit({ type: 'tree' })
   for (const dbId of new Set([p.is_row ? p.parent_id : null, isRow ? parentId : null]))
@@ -334,12 +364,12 @@ export async function deleteForever(ctx: Ctx, user: User, id: string) {
   ctx.hub.emit({ type: 'tree' })
 }
 
-export async function listTrash(ctx: Ctx, user: User) {
+export async function listTrash(ctx: Ctx, user: User, workspaceId?: string | null) {
   const r = await ctx.db.query(
     `select p.id, p.title, p.icon, p.kind, p.deleted_at, u.name as deleted_by, parent.title as parent_title
      from pages p left join users u on u.id = p.deleted_by left join pages parent on parent.id = p.parent_id
      where p.deleted_at is not null and ${visible('p.')} order by p.deleted_at desc limit 200`,
-    [user.id],
+    [user.id, scope(user, workspaceId)],
   )
   return r.rows
 }
@@ -349,7 +379,7 @@ export async function duplicatePage(
   ctx: Ctx,
   user: User,
   id: string,
-  opts: { parentId?: string | null; title?: string; asTemplate?: boolean } = {},
+  opts: { parentId?: string | null; workspaceId?: string | null; title?: string; asTemplate?: boolean } = {},
 ): Promise<string> {
   const source = await loadPage(ctx.db, user, id)
   const all = await ctx.db.query(
@@ -371,16 +401,20 @@ export async function duplicatePage(
   const parentId = opts.parentId === undefined ? source.parent_id : opts.parentId
   let privateTo = source.private_to
   let isRow = source.is_row
+  let workspaceId = source.workspace_id
   if (opts.parentId !== undefined) {
     if (parentId) {
       const parent = await loadPage(ctx.db, user, parentId)
+      workspaceId = parent.workspace_id
       privateTo = parent.private_to
       isRow = parent.kind === 'database'
     } else {
+      if (opts.workspaceId) workspaceId = await workspaceFor(ctx.db, user, opts.workspaceId)
+      if (workspaceId !== source.workspace_id) privateTo = null
       isRow = false
     }
   }
-  const rootPosition = opts.parentId === undefined ? source.position + 0.5 : await nextPosition(ctx.db, parentId)
+  const rootPosition = opts.parentId === undefined ? source.position + 0.5 : await nextPosition(ctx.db, workspaceId, parentId)
   // Content still held in memory by the live editor is newer than what Postgres has.
   const live = new Map<string, JSONContent>()
   for (const r of all.rows) if (ctx.collab.server.documents.has(r.id)) live.set(r.id, await ctx.collab.getContent(r.id))
@@ -396,8 +430,8 @@ export async function duplicatePage(
       const content = live.get(r.id) ?? r.content
       await c.query(
         `insert into pages (id, parent_id, kind, is_row, title, icon, cover, props, position, content, content_text,
-           full_width, is_template, private_to, created_by, updated_by)
-         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $15)`,
+           full_width, is_template, private_to, created_by, updated_by, workspace_id)
+         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $15, $16)`,
         [
           map.get(r.id),
           root ? parentId : map.get(r.parent_id),
@@ -414,6 +448,7 @@ export async function duplicatePage(
           root ? false : r.is_template,
           privateTo,
           user.id,
+          workspaceId,
         ],
       )
       inserted.add(r.id)
@@ -445,26 +480,28 @@ export async function setFavorite(ctx: Ctx, user: User, id: string, on: boolean)
   else await ctx.db.query('delete from favorites where user_id = $1 and page_id = $2', [user.id, id])
 }
 
-export async function listHome(ctx: Ctx, user: User) {
+export async function listHome(ctx: Ctx, user: User, workspaceId?: string | null) {
+  const args = [user.id, scope(user, workspaceId)]
   const fav = await ctx.db.query(
     `select p.id, p.title, p.icon, p.kind from favorites f join pages p on p.id = f.page_id
      where f.user_id = $1 and p.deleted_at is null and ${visible('p.')} order by f.created_at`,
-    [user.id],
+    args,
   )
   const recent = await ctx.db.query(
     `select p.id, p.title, p.icon, p.kind, v.visited_at from page_visits v join pages p on p.id = v.page_id
      where v.user_id = $1 and p.deleted_at is null and ${visible('p.')} order by v.visited_at desc limit 12`,
-    [user.id],
+    args,
   )
   const templates = await ctx.db.query(
     `select id, title, icon, kind from pages p where is_template and deleted_at is null and ${visible('p.')} order by title`,
-    [user.id],
+    args,
   )
   return { favorites: fav.rows, recent: recent.rows, templates: templates.rows }
 }
 
 export interface SearchHit {
   id: string
+  workspaceId: string
   title: string
   icon: string | null
   kind: string
@@ -474,7 +511,7 @@ export interface SearchHit {
   updatedAt: Date
 }
 
-export async function search(ctx: Ctx, user: User, q: string, limit = 20): Promise<SearchHit[]> {
+export async function search(ctx: Ctx, user: User, q: string, limit = 20, workspaceId?: string | null): Promise<SearchHit[]> {
   const words = q
     .toLowerCase()
     .split(/[^\p{L}\p{N}]+/u)
@@ -482,22 +519,24 @@ export async function search(ctx: Ctx, user: User, q: string, limit = 20): Promi
     .slice(0, 8)
   if (!words.length) return []
   const tsquery = words.map((w) => `${w}:*`).join(' & ')
+  const within = scope(user, workspaceId)
   const r = await ctx.db.query(
     `with recursive live as (
        select id from pages where parent_id is null and deleted_at is null and ${visible()}
        union all select p.id from pages p join live on p.parent_id = live.id where p.deleted_at is null
      )
-     select p.id, p.title, p.icon, p.kind, p.is_row, p.updated_at, parent.title as parent_title,
-       ts_headline('simple', left(p.content_text, 20000), to_tsquery('simple', $2),
+     select p.id, p.workspace_id, p.title, p.icon, p.kind, p.is_row, p.updated_at, parent.title as parent_title,
+       ts_headline('simple', left(p.content_text, 20000), to_tsquery('simple', $3),
          'MaxWords=18, MinWords=6, StartSel=«, StopSel=», MaxFragments=1') as snippet,
-       ts_rank(p.search, to_tsquery('simple', $2)) as rank
+       ts_rank(p.search, to_tsquery('simple', $3)) as rank
      from pages p left join pages parent on parent.id = p.parent_id
-     where p.id in (select id from live) and (p.search @@ to_tsquery('simple', $2) or p.title ilike $3)
-     order by (p.title ilike $3) desc, rank desc, p.updated_at desc limit $4`,
-    [user.id, tsquery, `%${q.trim().replace(/[%_\\]/g, '\\$&')}%`, Math.min(limit, 50)],
+     where p.id in (select id from live) and (p.search @@ to_tsquery('simple', $3) or p.title ilike $4)
+     order by (p.title ilike $4) desc, rank desc, p.updated_at desc limit $5`,
+    [user.id, within, tsquery, `%${q.trim().replace(/[%_\\]/g, '\\$&')}%`, Math.min(limit, 50)],
   )
   return r.rows.map((x) => ({
     id: x.id,
+    workspaceId: x.workspace_id,
     title: x.title,
     icon: x.icon,
     kind: x.kind,

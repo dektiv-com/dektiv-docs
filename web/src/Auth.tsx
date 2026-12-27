@@ -7,7 +7,7 @@ function Card({ title, children, intro }: { title: string; intro?: ReactNode; ch
     <div className="center-screen">
       <div className="auth-card">
         <div className="brand">
-          <img src="/favicon.svg" alt="" width="28" height="28" /> Dektiv Docs
+          <img src="/favicon.svg" alt="" width="28" height="28" /> Slate
         </div>
         <h1>{title}</h1>
         {intro && <p className="muted">{intro}</p>}
@@ -67,7 +67,7 @@ export function SignIn() {
           Sign in
         </button>
       </form>
-      <p className="muted small">Forgotten your password? Ask a workspace owner for a new sign-in link.</p>
+      <p className="muted small">Forgotten your password? Ask an owner for a new sign-in link.</p>
     </Card>
   )
 }
@@ -76,11 +76,12 @@ export function Setup() {
   const [name, setName] = useState('')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
-  const { error, busy, submit } = useSubmit(async () => enter((await post('/auth/setup', { name, email, password })).user))
+  const [workspace, setWorkspace] = useState('')
+  const { error, busy, submit } = useSubmit(async () => enter((await post('/auth/setup', { name, email, password, workspace })).user))
   return (
     <Card
-      title="Set up this workspace"
-      intro="Nobody has an account here yet. The first account owns the workspace and can invite other people."
+      title="Set up Slate"
+      intro="Nobody has an account here yet. The first account is the owner: it can make workspaces and invite other people."
     >
       <form onSubmit={submit}>
         <label>
@@ -103,13 +104,18 @@ export function Setup() {
           />
           <span className="muted small">At least 10 characters.</span>
         </label>
+        <label>
+          Name of the first workspace
+          <input value={workspace} onChange={(e) => setWorkspace(e.target.value)} placeholder="Workspace" maxLength={80} />
+          <span className="muted small">A workspace is a set of pages with its own members. You can rename it and add more later.</span>
+        </label>
         {error && (
           <p className="error" role="alert">
             {error}
           </p>
         )}
         <button className="btn primary" disabled={busy}>
-          Create the workspace
+          Create the account
         </button>
       </form>
     </Card>
@@ -134,7 +140,7 @@ export function Invite({ token }: { token: string }) {
       </Card>
     )
   return (
-    <Card title={invite.existing ? 'Set a new password' : 'Join the workspace'} intro={`For ${invite.email}`}>
+    <Card title={invite.existing ? 'Set a new password' : 'Join Slate'} intro={`For ${invite.email}`}>
       <form onSubmit={submit}>
         {!invite.existing && (
           <label>

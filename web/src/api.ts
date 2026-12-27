@@ -45,7 +45,7 @@ export async function upload(file: File, pageId?: string): Promise<{ id: string;
 }
 
 export interface ChangeEvent {
-  type: 'tree' | 'page' | 'database' | 'comments' | 'members' | 'hello'
+  type: 'tree' | 'page' | 'database' | 'comments' | 'members' | 'workspaces' | 'hello'
   id?: string
 }
 

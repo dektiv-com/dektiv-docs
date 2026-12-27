@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { get } from './api.ts'
 import { createPage } from './Sidebar.tsx'
-import { navigate, pageIcon, pageTitle, useStore } from './store.ts'
+import { currentWorkspace, navigate, pageIcon, pageTitle, useStore } from './store.ts'
 import { Icon, timeAgo } from './ui.tsx'
 
 interface HomeData {
@@ -13,11 +13,26 @@ interface HomeData {
 export function Home() {
   const user = useStore((s) => s.user)!
   const tree = useStore((s) => s.tree)
+  const workspace = useStore(currentWorkspace)
   const [data, setData] = useState<HomeData | null>(null)
   useEffect(() => {
-    document.title = 'Dektiv Docs'
-    get<HomeData>('/home').then(setData)
-  }, [tree])
+    document.title = workspace ? `${workspace.name} · Slate` : 'Slate'
+    setData(null)
+    if (workspace) get<HomeData>(`/home?workspace=${workspace.id}`).then(setData)
+  }, [tree, workspace?.id, workspace?.name])
+  if (!workspace)
+    return (
+      <div className="page-scroll">
+        <div className="page-body home">
+          <h1>No workspace yet</h1>
+          <p className="muted">
+            {user.role === 'owner'
+              ? 'Make a workspace under Settings, Workspaces.'
+              : 'You are not in a workspace yet. Ask an owner to add you to one.'}
+          </p>
+        </div>
+      </div>
+    )
   const hour = new Date().getHours()
   const greeting = hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening'
   const card = (p: { id: string; title: string; icon: string | null; kind: string }, sub?: string) => (
@@ -30,6 +45,7 @@ export function Home() {
   return (
     <div className="page-scroll">
       <div className="page-body home">
+        <p className="home-workspace muted small">{workspace.name}</p>
         <h1>
           {greeting}, {user.name.split(' ')[0]}
         </h1>

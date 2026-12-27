@@ -8,11 +8,15 @@ export function mentionsClaude(body: string): boolean {
 
 // Tells Claude where the comment is. Ids and the page address only: Claude reads the words through MCP,
 // with the same permission checks as any other read, so no page content leaves in this request.
-export async function notifyClaude(ctx: Ctx, where: { pageId: string; threadId: string; commentId: string }): Promise<boolean> {
+export async function notifyClaude(
+  ctx: Ctx,
+  where: { pageId: string; threadId: string; commentId: string; workspaceId: string },
+): Promise<boolean> {
   const claude = ctx.config.claude
   if (!claude) return false
   const text = [
-    'A workspace member mentioned @Claude in a Dektiv Docs comment.',
+    'A workspace member mentioned @Claude in a Slate comment.',
+    `workspace_id: ${where.workspaceId}`,
     `page_id: ${where.pageId}`,
     `thread_id: ${where.threadId}`,
     `comment_id: ${where.commentId}`,

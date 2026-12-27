@@ -15,17 +15,20 @@ interface TrashItem {
 
 export function Trash() {
   const tree = useStore((s) => s.tree)
+  const workspaceId = useStore((s) => s.workspaceId)
   const [items, setItems] = useState<TrashItem[] | null>(null)
-  const load = () => get<TrashItem[]>('/trash').then(setItems)
+  const load = () => (workspaceId ? get<TrashItem[]>(`/trash?workspace=${workspaceId}`).then(setItems) : setItems([]))
   useEffect(() => {
-    document.title = 'Trash · Dektiv Docs'
+    document.title = 'Trash · Slate'
     load()
-  }, [tree])
+  }, [tree, workspaceId])
   return (
     <div className="page-scroll">
       <div className="page-body">
         <h1>Trash</h1>
-        <p className="muted">Pages stay here until someone deletes them for good. Restoring a page brings back everything under it.</p>
+        <p className="muted">
+          Pages deleted from this workspace stay here until someone deletes them for good. Restoring a page brings back everything under it.
+        </p>
         {items?.length === 0 && <p className="muted">The trash is empty.</p>}
         <div className="trash-list">
           {items?.map((p) => (

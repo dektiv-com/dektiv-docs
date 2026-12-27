@@ -12,9 +12,11 @@ import { docToMarkdown, markdownToDoc } from './content.ts'
 import * as databases from './databases.ts'
 import { HttpError } from './errors.ts'
 import * as pages from './pages.ts'
+import * as workspaces from './workspaces.ts'
 
 const INSTRUCTIONS = [
-  'Slate is a workspace of pages and databases, like a wiki with tables.',
+  'Slate holds pages and databases, like a wiki with tables. They are kept in one or more workspaces: separate sets of pages, each with its own members.',
+  'Call list_workspaces to see the workspaces you can open. search, list_pages, create_page and create_database take a workspace, by id or name. When you were asked to work in one workspace, pass it on every such call and leave pages in other workspaces alone. A sub page, row or comment always belongs to the workspace of the page it is under.',
   'A page has a title and Markdown content, and can hold sub pages. A database is a page whose children are rows; every row is itself a page with property values and its own content.',
   'Find things with search or list_pages, read with get_page and query_database, and change them with the create and update tools. Ids are 24 character hex strings.',
   'Page content is Markdown. Callouts are written as ":::callout {icon="💡"}" blocks and toggles as ":::details" blocks; keep blocks you do not understand as they are.',
@@ -158,15 +160,44 @@ export function mcpRoutes(ctx: Ctx) {
       ...(p.rollup ? { rollup: p.rollup } : {}),
     })
 
+    const WORKSPACE = z.string().optional()
+    // Workspace names for results that can span workspaces.
+    const workspaceNames = async () => new Map((await workspaces.listWorkspaces(db, user)).map((w) => [w.id, w.name]))
+    const workspaceId = async (ref: string | undefined) => (ref ? (await workspaces.resolveWorkspace(db, user, ref)).id : null)
+
+    tool(
+      'list_workspaces',
+      'List the workspaces you can open. A workspace is a separate set of pages with its own members. Use an id or name from here as the workspace argument of other tools.',
+      {},
+      {},
+      async () => {
+        const all = await workspaces.listWorkspaces(db, user)
+        const counts = await db.query(
+          `select workspace_id, count(*) as n from pages
+           where workspace_id = any($1) and parent_id is null and deleted_at is null and (private_to is null or private_to = $2)
+           group by workspace_id`,
+          [all.map((w) => w.id), user.id],
+        )
+        const n = new Map(counts.rows.map((r) => [r.workspace_id as string, r.n as number]))
+        return all.map((w) => ({ id: w.id, name: w.name, icon: w.icon, top_level_pages: n.get(w.id) ?? 0 }))
+      },
+    )
+
     tool(
       'search',
-      'Search page titles and content across the workspace. Returns matching pages and database rows, best first.',
-      { query: z.string().min(1), limit: z.number().int().min(1).max(50).optional() },
+      'Search page titles and content. Returns matching pages and database rows, best first. Give workspace to search one workspace; without it every workspace you can open is searched.',
+      {
+        query: z.string().min(1),
+        workspace: WORKSPACE.describe('A workspace id or name.'),
+        limit: z.number().int().min(1).max(50).optional(),
+      },
       {},
-      async ({ query, limit }) => {
-        const hits = await pages.search(ctx, user, query, limit ?? 20)
+      async ({ query, workspace, limit }) => {
+        const hits = await pages.search(ctx, user, query, limit ?? 20, await workspaceId(workspace))
+        const names = await workspaceNames()
         return hits.map((h) => ({
           id: h.id,
+          workspace: names.get(h.workspaceId),
           title: h.title || 'Untitled',
           kind: h.kind === 'database' ? 'database' : h.isRow ? 'row' : 'page',
           inside: h.parentTitle,
@@ -178,15 +209,18 @@ export function mcpRoutes(ctx: Ctx) {
 
     tool(
       'list_pages',
-      'List pages. Without parent_id it lists the top level of the workspace. With parent_id it lists the sub pages of that page. Database rows are not listed here; use query_database.',
-      { parent_id: ID.optional() },
+      'List pages. Without parent_id it lists the top level of a workspace, or of every workspace you can open when workspace is left out. With parent_id it lists the sub pages of that page. Database rows are not listed here; use query_database.',
+      { parent_id: ID.optional(), workspace: WORKSPACE.describe('A workspace id or name. Not needed with parent_id.') },
       {},
-      async ({ parent_id }) => {
-        const tree = await pages.listTree(ctx, user)
+      async ({ parent_id, workspace }) => {
+        const within = parent_id ? (await pages.loadPage(db, user, parent_id)).workspace_id : await workspaceId(workspace)
+        const tree = await pages.listTree(ctx, user, within)
+        const names = await workspaceNames()
         return tree
           .filter((p) => p.parentId === (parent_id ?? null))
           .map((p) => ({
             id: p.id,
+            workspace: names.get(p.workspaceId),
             title: p.title || 'Untitled',
             kind: p.kind,
             icon: p.icon,
@@ -209,6 +243,8 @@ export function mcpRoutes(ctx: Ctx) {
         )
         const out: Record<string, unknown> = {
           id: p.id,
+          workspace: (await workspaceNames()).get(p.workspaceId),
+          workspace_id: p.workspaceId,
           title: p.title,
           kind: p.kind,
           icon: p.icon,
@@ -293,26 +329,36 @@ export function mcpRoutes(ctx: Ctx) {
       },
     )
 
-    tool('list_members', 'List the people in the workspace, for person properties and mentions.', {}, {}, async () => {
-      const m = await auth.listMembers(db)
-      return m.members.filter((x) => !x.deactivated_at).map((x) => ({ id: x.id, name: x.name, role: x.role }))
-    })
+    tool(
+      'list_members',
+      'List the people you share a workspace with, for person properties and mentions. Give workspace to list the people who can open that one.',
+      { workspace: WORKSPACE.describe('A workspace id or name.') },
+      {},
+      async ({ workspace }) => {
+        const m = await auth.listMembers(db, user, (await workspaceId(workspace)) ?? undefined)
+        return m.members.filter((x) => !x.deactivated_at).map((x) => ({ id: x.id, name: x.name, role: x.role }))
+      },
+    )
 
     tool(
       'create_page',
-      'Create a page. Give parent_id to put it under another page; without it the page goes at the top level. To add a row to a database, use create_rows.',
+      'Create a page. Give parent_id to put it under another page; without it the page goes at the top level of the workspace you name. To add a row to a database, use create_rows.',
       {
         title: z.string(),
         parent_id: ID.optional(),
+        workspace: WORKSPACE.describe(
+          'For a top-level page: the workspace id or name. Needed when you can open more than one workspace. A sub page goes where its parent is.',
+        ),
         markdown: z.string().optional().describe('The page content as Markdown.'),
         icon: z.string().optional().describe('An emoji shown beside the title.'),
         private: z.boolean().optional().describe('Top-level pages only: true keeps the page visible to this member alone.'),
       },
       { write: true },
-      async ({ title, parent_id, markdown, icon, private: priv }) => {
+      async ({ title, parent_id, workspace, markdown, icon, private: priv }) => {
         const id = await pages.createPage(ctx, user, {
           title,
           parentId: parent_id,
+          workspaceId: workspace,
           icon,
           private: priv,
           content: markdown ? markdownToDoc(markdown) : undefined,
@@ -367,17 +413,19 @@ export function mcpRoutes(ctx: Ctx) {
 
     tool(
       'move_page',
-      'Move a page under another page, or to the top level. Moving a page into a database makes it a row.',
+      'Move a page under another page, to the top level, or to the top level of another workspace. Everything under the page moves with it. Moving a page into a database makes it a row.',
       {
         page_id: ID,
         parent_id: ID.nullable()
           .optional()
           .describe('The new parent. null moves the page to the top level. Leave out to keep the parent and only reorder.'),
         after_id: ID.optional().describe('Place the page right after this sibling.'),
+        workspace: WORKSPACE.describe('Move the page to the top level of this workspace, by id or name. Do not give parent_id with it.'),
       },
       { write: true },
-      async ({ page_id, parent_id, after_id }) => {
-        await pages.movePage(ctx, user, page_id, { parentId: parent_id, afterId: after_id })
+      async ({ page_id, parent_id, after_id, workspace }) => {
+        if (workspace && parent_id) throw new HttpError(400, 'Give workspace or parent_id, not both.')
+        await pages.movePage(ctx, user, page_id, { parentId: parent_id, afterId: after_id, workspaceId: workspace })
         return { id: page_id, moved: true }
       },
     )
@@ -477,6 +525,9 @@ export function mcpRoutes(ctx: Ctx) {
         parent_id: ID.optional().describe(
           'The page to put the database under. To show it inside that page, add a :::databaseBlock {databaseId="..."} ::: block to the page Markdown.',
         ),
+        workspace: WORKSPACE.describe(
+          'For a top-level database: the workspace id or name. Needed when you can open more than one workspace.',
+        ),
         description: z.string().optional(),
         title_property_name: z.string().optional().describe('What to call the title column. Default: Name.'),
         properties: z.array(propertyInput).optional(),
@@ -484,8 +535,14 @@ export function mcpRoutes(ctx: Ctx) {
         private: z.boolean().optional(),
       },
       { write: true },
-      async ({ title, parent_id, description, title_property_name, properties, views, private: priv }) => {
-        const id = await pages.createPage(ctx, user, { title, parentId: parent_id, kind: 'database', private: priv })
+      async ({ title, parent_id, workspace, description, title_property_name, properties, views, private: priv }) => {
+        const id = await pages.createPage(ctx, user, {
+          title,
+          parentId: parent_id,
+          workspaceId: workspace,
+          kind: 'database',
+          private: priv,
+        })
         if (description) await databases.updateDatabase(ctx, user, id, { description })
         if (title_property_name) await databases.updateProperty(ctx, user, id, 'title', { name: title_property_name })
         for (const p of properties ?? []) if (p.type !== 'title') await databases.addProperty(ctx, user, id, await toPropertyInput(id, p))

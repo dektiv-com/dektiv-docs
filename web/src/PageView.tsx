@@ -8,11 +8,12 @@ import { RowProperties } from './database/RowProperties.tsx'
 import { PageEditor, type CommentRequest } from './editor/Editor.tsx'
 import { HistoryDialog } from './History.tsx'
 import { createPage, PageMenu } from './Sidebar.tsx'
-import { loadFavorites, navigate, pageIcon, pageTitle, useLive, useStore } from './store.ts'
+import { switchWorkspace, loadFavorites, navigate, pageIcon, pageTitle, useLive, useStore } from './store.ts'
 import { anchorOf, EmojiPicker, guard, Icon, MenuDivider, MenuItem, Popover, PopoverButton, timeAgo, toast, type Anchor } from './ui.tsx'
 
 export interface PageDetail {
   id: string
+  workspaceId: string
   parentId: string | null
   kind: 'page' | 'database'
   isRow: boolean
@@ -62,6 +63,10 @@ export function PageView({ id, peek, onClose }: { id: string; peek?: boolean; on
   useEffect(() => {
     if (page && !peek) document.title = `${pageTitle(page)} · Slate`
   }, [page?.title, peek])
+  // A link can open a page in another workspace. The sidebar follows it there.
+  useEffect(() => {
+    if (page && !peek) switchWorkspace(page.workspaceId)
+  }, [page?.workspaceId, peek])
 
   // A click on commented text opens the comments.
   useEffect(() => {
@@ -445,7 +450,7 @@ function SharePanel({ page }: { page: PageDetail }) {
     <div className="share-panel">
       <div className="menu-heading">Who can see this page</div>
       <p className="small">
-        {page.privateTo ? 'Only you. It is in your Private section.' : 'Every member of this workspace can see and edit it.'}
+        {page.privateTo ? 'Only you. It is in your Private section.' : 'Everyone in this workspace can see and edit it.'}
       </p>
       {!page.privateTo && (
         <>

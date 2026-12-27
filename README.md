@@ -1,15 +1,22 @@
 # Slate
 
-A workspace for documents and databases that you host yourself, with an MCP server so an AI app such as Claude can read and edit it. It covers the document side of Notion: pages, a block editor, databases with six kinds of view, comments, history, search, sharing, import and export. It has no email, calendar app or AI features of its own.
+Workspaces for documents and databases that you host yourself, with an MCP server so an AI app such as Claude can read and edit them. It covers the document side of Notion: pages, a block editor, databases with six kinds of view, comments, history, search, sharing, import and export. It has no email, calendar app or AI features of its own.
 
 Slate is open source under the MIT licence. Dektiv Ltd built it for its own use and maintains it. It was first published as Dektiv Docs.
 
 ## What it does
 
+Workspaces
+
+- One install holds any number of workspaces. A workspace is a set of pages with its own members, such as one per team or per line of work.
+- Someone who is not in a workspace cannot see it, search it or open its pages. Owners can open every workspace.
+- Switch workspace from the top of the sidebar. The sidebar, home, search and trash show one workspace at a time. A link to a page opens it in its own workspace.
+- A page and everything under it can be moved to another workspace.
+
 Pages
 
 - Pages nest inside pages. The sidebar shows the tree, with drag and drop to move and reorder.
-- A Workspace section every member can see and edit, and a Private section for each member.
+- In each workspace, a Shared section everyone in the workspace can see and edit, and a Private section for each member.
 - Icons, cover pictures, full-width pages, locked pages, favourites, templates, duplicate, trash and restore.
 - Several people can edit a page at once and see each other's cursors. Edits made offline are sent when the connection returns.
 
@@ -33,7 +40,7 @@ Around the pages
 - Comments on a page or on a piece of selected text, with replies and resolve.
 - Write `@Claude` in a comment to ask Claude. It answers in the same thread. This needs the setup under [Ask Claude in a comment](#ask-claude-in-a-comment).
 - Page history. A version is kept at most every ten minutes while a page changes, and the last 100 are kept.
-- Full text search across titles and content (Ctrl K).
+- Full text search across the titles and content of a workspace (Ctrl K).
 - Public read-only links for a page and its sub pages. A link with sub pages shows them as a menu, so a page tree can serve as a help site.
 - Import Markdown, CSV and zip files, including a Notion export in the "Markdown & CSV" format.
 - Export a page as Markdown or HTML, a database as CSV, or a page with everything under it as a zip. Print gives a PDF.
@@ -41,9 +48,11 @@ Around the pages
 
 ## MCP server
 
-The server answers the Model Context Protocol at `/mcp` (streamable HTTP). In Claude, add your address followed by `/mcp` as a custom connector, sign in, and approve the request. The app then acts as you: it sees what you see, and its edits are recorded under your name.
+The server answers the Model Context Protocol at `/mcp` (streamable HTTP). In Claude, add your address followed by `/mcp` as a custom connector, sign in, and approve the request. The app then acts as you: it sees what you see in the workspaces you are in, and its edits are recorded under your name.
 
-There are 21 tools. They search, list, read, create, update, move, delete and restore pages; create and change databases, properties, rows and views; query a database with filters and sorts; and read, add and resolve comments. Page content goes in and out as Markdown.
+There are 22 tools. They list workspaces; search, list, read, create, update, move, delete and restore pages; create and change databases, properties, rows and views; query a database with filters and sorts; and read, add and resolve comments. Page content goes in and out as Markdown.
+
+`search`, `list_pages`, `create_page`, `create_database`, `move_page` and `list_members` take a `workspace`, by id or name. Without it, `search` and `list_pages` cover every workspace the member is in, and a new top-level page needs one named when the member is in more than one. To keep an AI app to one workspace, tell it the name and it passes it on each call. The server does not hold an app to one workspace: the app can reach whatever its member can.
 
 Sign-in for apps follows OAuth 2.1 with dynamic client registration and PKCE. For tools that cannot open a browser, make an API token under Settings, Connect AI apps, and send it as a bearer token.
 
@@ -61,7 +70,7 @@ To turn it on:
 What to know:
 
 - Only a signed-in member who can see the page can comment on it, so only members can start Claude. A public link is read-only.
-- The request carries the page, thread and comment ids and the page address, not the words. Claude reads the words through MCP as the member who connected it.
+- The request carries the workspace, page, thread and comment ids and the page address, not the words. Claude reads the words through MCP as the member who connected it.
 - A comment written through MCP never starts Claude, so an answer cannot start another answer.
 - Editing an old comment to add `@Claude` does not start Claude. Write a reply.
 - Each mention starts a session on the Claude account that owns the task and counts against its limits. Claude Code allows 30 starts an hour for one task. A comment shows "Could not reach Claude" when a start is refused.
@@ -69,10 +78,11 @@ What to know:
 ## What it does not do yet
 
 - No email is sent. Invitations and password resets are links an owner copies and passes on.
-- Permissions are simple: a page is private to one member, open to the whole workspace, or public to read. There are no per-page guest or group permissions.
+- Permissions are simple: a page is private to one member, open to everyone in its workspace, or public to read. There are no per-page guest or group permissions, and no read-only members.
 - No synced blocks, maths blocks, buttons, forms, charts or automations.
 - No import through the Notion API. Import works from a Notion export file, and does not bring comments, history or view settings.
-- One workspace per installation.
+- An app connected through MCP cannot be limited to one workspace by the server. It follows the workspace it is told to use.
+- A relation between databases works inside one workspace. Moving one of the two databases to another workspace leaves the relation showing rows its readers may not be able to open.
 - No mobile app. The web app works in a phone browser.
 
 ## Run it locally
@@ -86,7 +96,7 @@ DATABASE_URL=postgres://localhost/slate pnpm dev:server   # the API on port 3000
 pnpm dev:web                                             # the web app on port 5173
 ```
 
-Open http://localhost:5173. The first visit asks you to create the owner account. Migrations run when the server starts.
+Open http://localhost:5173. The first visit asks you to create the owner account and name the first workspace. Migrations run when the server starts.
 
 Checks:
 

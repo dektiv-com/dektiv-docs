@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { get } from './api.ts'
-import { navigate, pageIcon, pageTitle } from './store.ts'
+import { currentWorkspace, navigate, pageIcon, pageTitle, useStore } from './store.ts'
 import { Modal } from './ui.tsx'
 
 interface Hit {
@@ -19,12 +19,13 @@ export function SearchDialog({ onClose }: { onClose: () => void }) {
   const [index, setIndex] = useState(0)
   const [busy, setBusy] = useState(false)
   const seq = useRef(0)
+  const workspace = useStore(currentWorkspace)
   useEffect(() => {
     if (!q.trim()) return setHits([])
     const n = ++seq.current
     setBusy(true)
     const t = setTimeout(async () => {
-      const r = await get<Hit[]>(`/search?q=${encodeURIComponent(q)}`).catch(() => [])
+      const r = await get<Hit[]>(`/search?q=${encodeURIComponent(q)}${workspace ? `&workspace=${workspace.id}` : ''}`).catch(() => [])
       if (n !== seq.current) return
       setHits(r)
       setIndex(0)
@@ -42,7 +43,7 @@ export function SearchDialog({ onClose }: { onClose: () => void }) {
       <div className="search">
         <input
           autoFocus
-          placeholder="Search pages and databases"
+          placeholder={workspace ? `Search ${workspace.name}` : 'Search pages and databases'}
           aria-label="Search"
           value={q}
           onChange={(e) => setQ(e.target.value)}

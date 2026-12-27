@@ -4,13 +4,19 @@ import type { Db } from './db.ts'
 import type { User } from './context.ts'
 import { badRequest, forbidden, HttpError } from './errors.ts'
 import { newId, newToken, sha256 } from './ids.ts'
+import { insertWorkspace } from './workspaces.ts'
 
 const scryptAsync = promisify(scrypt) as (pw: string, salt: Buffer, len: number) => Promise<Buffer>
 
-export const SESSION_COOKIE = 'dd_session'
+export const SESSION_COOKIE = 'slate_session'
+// The cookie's name before the app was called Slate. Still read, so nobody is signed out by the rename.
+export const OLD_SESSION_COOKIE = 'dd_session'
 const SESSION_DAYS = 30
 const INVITE_DAYS = 7
 const COLORS = ['#4f7cff', '#e0603c', '#2e9e6b', '#b254d6', '#d49a1c', '#d6457f', '#1c9aa8']
+
+// Reads the session token from whichever cookie holds it.
+export const sessionCookie = (get: (name: string) => string | undefined) => get(SESSION_COOKIE) ?? get(OLD_SESSION_COOKIE)
 
 export async function hashPassword(password: string): Promise<string> {
   const salt = randomBytes(16)
@@ -48,7 +54,17 @@ const toUser = (r: Record<string, unknown>): User => ({
   name: r.name as string,
   role: r.role as User['role'],
   color: r.color as string,
+  workspaces: (r.workspace_ids as string[] | undefined) ?? [],
 })
+
+// The workspaces user u may open: all of them for an owner, otherwise the ones they were added to.
+const WORKSPACE_IDS = `(select coalesce(array_agg(w.id order by w.position, w.created_at), '{}') from workspaces w
+  where u.role = 'owner' or exists (select 1 from workspace_members m where m.workspace_id = w.id and m.user_id = u.id)) as workspace_ids`
+
+async function userById(db: Db, id: string): Promise<User> {
+  const r = await db.query(`select u.*, ${WORKSPACE_IDS} from users u where u.id = $1`, [id])
+  return toUser(r.rows[0])
+}
 
 export async function hasUsers(db: Db): Promise<boolean> {
   return (await db.query('select 1 from users limit 1')).rowCount! > 0
@@ -67,7 +83,7 @@ export async function createSession(db: Db, userId: string): Promise<string> {
 export async function userFromSession(db: Db, token: string | undefined): Promise<User | null> {
   if (!token) return null
   const r = await db.query(
-    `select u.* from sessions s join users u on u.id = s.user_id
+    `select u.*, ${WORKSPACE_IDS} from sessions s join users u on u.id = s.user_id
      where s.token_hash = $1 and s.expires_at > now() and u.deactivated_at is null`,
     [sha256(token)],
   )
@@ -79,25 +95,25 @@ export async function userFromBearer(db: Db, token: string): Promise<{ user: Use
   const hash = sha256(token)
   const api = await db.query(
     `update api_tokens t set last_used_at = now() from users u
-     where t.token_hash = $1 and u.id = t.user_id and u.deactivated_at is null returning u.*, t.name as token_name`,
+     where t.token_hash = $1 and u.id = t.user_id and u.deactivated_at is null returning u.*, t.name as token_name, ${WORKSPACE_IDS}`,
     [hash],
   )
   if (api.rows[0]) return { user: toUser(api.rows[0]), scope: 'read write', app: api.rows[0].token_name || 'API token' }
   const oauth = await db.query(
     `update oauth_tokens t set last_used_at = now() from users u
      where t.access_hash = $1 and t.access_expires_at > now() and u.id = t.user_id and u.deactivated_at is null
-     returning u.*, t.scope, t.client_name`,
+     returning u.*, t.scope, t.client_name, ${WORKSPACE_IDS}`,
     [hash],
   )
   if (oauth.rows[0]) return { user: toUser(oauth.rows[0]), scope: oauth.rows[0].scope, app: oauth.rows[0].client_name || 'An app' }
   return null
 }
 
-export async function setup(db: Db, input: { name: unknown; email: unknown; password: unknown }): Promise<User> {
+export async function setup(db: Db, input: { name: unknown; email: unknown; password: unknown; workspace?: unknown }): Promise<User> {
   const name = checkName(input.name)
   const email = checkEmail(input.email)
   const password = checkPassword(input.password)
-  if (await hasUsers(db)) throw forbidden('This workspace is already set up.')
+  if (await hasUsers(db)) throw forbidden('This install is already set up.')
   const id = newId()
   await db.query(`insert into users (id, email, name, password_hash, role, color) values ($1, $2, $3, $4, 'owner', $5)`, [
     id,
@@ -106,7 +122,10 @@ export async function setup(db: Db, input: { name: unknown; email: unknown; pass
     await hashPassword(password),
     COLORS[0],
   ])
-  return { id, email, name, role: 'owner', color: COLORS[0] }
+  // The first workspace is made with the first account. An install migrated from one workspace already has it.
+  if (!(await db.query('select 1 from workspaces limit 1')).rowCount)
+    await insertWorkspace(db, String(input.workspace ?? '').trim() || 'Workspace')
+  return userById(db, id)
 }
 
 // Failed sign-ins are counted per address and per email, in memory. One server runs this app.
@@ -134,22 +153,28 @@ export async function signIn(db: Db, input: { email: unknown; password: unknown 
   const ok = await verifyPassword(password, r.rows[0]?.password_hash ?? (await decoy))
   if (!r.rows[0] || !ok) throw new HttpError(401, 'That email and password do not match.')
   attempts.delete(`email:${email.toLowerCase()}`)
-  return toUser(r.rows[0])
+  return userById(db, r.rows[0].id)
 }
 
 export async function signOut(db: Db, token: string | undefined) {
   if (token) await db.query('delete from sessions where token_hash = $1', [sha256(token)])
 }
 
-export async function createInvite(db: Db, by: User, input: { email: unknown; role?: unknown }): Promise<string> {
+export async function createInvite(db: Db, by: User, input: { email: unknown; role?: unknown; workspaceIds?: unknown }): Promise<string> {
   if (by.role !== 'owner') throw forbidden('Only an owner can invite people.')
   const email = checkEmail(input.email)
   const role = input.role === 'owner' ? 'owner' : 'member'
+  // A new member joins the workspaces named here. With one workspace there is nothing to choose.
+  let workspaceIds = Array.isArray(input.workspaceIds) ? input.workspaceIds.map(String).filter((id) => by.workspaces.includes(id)) : []
+  if (!workspaceIds.length && by.workspaces.length === 1) workspaceIds = [...by.workspaces]
+  const known = (await db.query('select 1 from users where lower(email) = lower($1)', [email])).rowCount
+  if (role === 'member' && !known && !workspaceIds.length) throw badRequest('Choose at least one workspace for this person to join.')
   const token = newToken()
   await db.query('delete from invites where lower(email) = lower($1) and used_at is null', [email])
   await db.query(
-    `insert into invites (token_hash, email, role, created_by, expires_at) values ($1, $2, $3, $4, now() + $5 * interval '1 day')`,
-    [sha256(token), email, role, by.id, INVITE_DAYS],
+    `insert into invites (token_hash, email, role, created_by, expires_at, workspace_ids)
+     values ($1, $2, $3, $4, now() + $5 * interval '1 day', $6)`,
+    [sha256(token), email, role, by.id, INVITE_DAYS, JSON.stringify(workspaceIds)],
   )
   return token
 }
@@ -168,17 +193,17 @@ export async function acceptInvite(db: Db, input: { token: unknown; name: unknow
   const password = checkPassword(input.password)
   const hash = sha256(String(input.token ?? ''))
   const r = await db.query(
-    `update invites set used_at = now() where token_hash = $1 and used_at is null and expires_at > now() returning email, role`,
+    `update invites set used_at = now() where token_hash = $1 and used_at is null and expires_at > now() returning email, role, workspace_ids`,
     [hash],
   )
   if (!r.rows[0]) throw badRequest('This link has expired or was already used. Ask for a new one.')
-  const { email, role } = r.rows[0]
+  const { email, role, workspace_ids: workspaceIds } = r.rows[0] as { email: string; role: string; workspace_ids: string[] }
   const existing = await db.query('select * from users where lower(email) = lower($1)', [email])
   const passwordHash = await hashPassword(password)
   if (existing.rows[0]) {
     await db.query('update users set password_hash = $1, deactivated_at = null where id = $2', [passwordHash, existing.rows[0].id])
     await db.query('delete from sessions where user_id = $1', [existing.rows[0].id])
-    return toUser(existing.rows[0])
+    return userById(db, existing.rows[0].id)
   }
   const name = checkName(input.name)
   const count = (await db.query('select count(*) as n from users')).rows[0].n as number
@@ -192,11 +217,29 @@ export async function acceptInvite(db: Db, input: { token: unknown; name: unknow
     role,
     color,
   ])
-  return { id, email, name, role, color }
+  // A workspace deleted since the invitation was made is skipped.
+  await db.query(
+    `insert into workspace_members (workspace_id, user_id) select w.id, $1 from workspaces w where w.id = any($2) on conflict do nothing`,
+    [id, workspaceIds ?? []],
+  )
+  return userById(db, id)
 }
 
-export async function listMembers(db: Db) {
-  const users = await db.query('select id, email, name, role, color, created_at, deactivated_at from users order by created_at')
+// An owner sees everyone. A member sees the owners and the people who share a workspace with them.
+// With workspaceId, only the people who can open that workspace.
+export async function listMembers(db: Db, user: User, workspaceId?: string) {
+  const users = await db.query(
+    `select u.id, u.email, u.name, u.role, u.color, u.created_at, u.deactivated_at,
+       coalesce((select array_agg(m.workspace_id) from workspace_members m where m.user_id = u.id and m.workspace_id = any($1)), '{}') as workspace_ids
+     from users u
+     where ($2 or u.role = 'owner' or u.id = $3
+         or exists (select 1 from workspace_members m where m.user_id = u.id and m.workspace_id = any($1)))
+       and ($4::text is null or u.role = 'owner'
+         or exists (select 1 from workspace_members m where m.user_id = u.id and m.workspace_id = $4))
+     order by u.created_at`,
+    [user.workspaces, user.role === 'owner', user.id, workspaceId ?? null],
+  )
+  if (user.role !== 'owner') return { members: users.rows, invites: [] }
   const invites = await db.query(
     `select token_hash as id, email, role, expires_at from invites where used_at is null and expires_at > now()
      and not exists (select 1 from users u where lower(u.email) = lower(invites.email)) order by created_at`,
@@ -248,7 +291,7 @@ export async function createApiToken(db: Db, user: User, name: unknown): Promise
     String(name ?? '')
       .trim()
       .slice(0, 80) || 'Token'
-  const token = newToken('ddk_')
+  const token = newToken('slate_')
   const id = newId()
   await db.query('insert into api_tokens (id, user_id, name, token_hash) values ($1, $2, $3, $4)', [id, user.id, n, sha256(token)])
   return { id, token }

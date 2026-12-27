@@ -92,6 +92,7 @@ export interface ImportInput {
   name: string
   data: Buffer
   parentId?: string | null
+  workspaceId?: string | null
   private?: boolean
 }
 
@@ -100,12 +101,19 @@ export async function importFile(ctx: Ctx, user: User, input: ImportInput): Prom
   const base = stripNotionId(input.name.replace(/\.[^.]+$/, ''))
   if (lower.endsWith('.md') || lower.endsWith('.markdown') || lower.endsWith('.txt')) {
     const { title, body } = splitTitle(input.data.toString('utf8'), base)
-    const id = await createPage(ctx, user, { parentId: input.parentId, private: input.private, title, content: markdownToDoc(body) })
+    const id = await createPage(ctx, user, {
+      parentId: input.parentId,
+      workspaceId: input.workspaceId,
+      private: input.private,
+      title,
+      content: markdownToDoc(body),
+    })
     return { pageIds: [id], count: 1 }
   }
   if (lower.endsWith('.csv')) {
     const id = await importCsv(ctx, user, {
       parentId: input.parentId,
+      workspaceId: input.workspaceId,
       private: input.private,
       title: base,
       csv: input.data.toString('utf8'),
@@ -157,10 +165,16 @@ async function importZip(ctx: Ctx, user: User, input: ImportInput): Promise<{ pa
     const top = parentId === input.parentId
     let id: string
     if (/\.csv$/i.test(path)) {
-      id = await importCsv(ctx, user, { parentId, private: top ? input.private : undefined, title: name, csv: strFromU8(entries[path]) })
+      id = await importCsv(ctx, user, {
+        parentId,
+        workspaceId: input.workspaceId,
+        private: top ? input.private : undefined,
+        title: name,
+        csv: strFromU8(entries[path]),
+      })
     } else {
       const { title, body } = splitTitle(strFromU8(entries[path]), name)
-      id = await createPage(ctx, user, { parentId, private: top ? input.private : undefined, title })
+      id = await createPage(ctx, user, { parentId, workspaceId: input.workspaceId, private: top ? input.private : undefined, title })
       const dir = path.includes('/') ? path.slice(0, path.lastIndexOf('/') + 1) : ''
       const withImages = await replaceImages(ctx, user, id, body, dir, entries)
       let content

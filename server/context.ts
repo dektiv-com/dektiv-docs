@@ -9,11 +9,13 @@ export interface User {
   name: string
   role: 'owner' | 'member'
   color: string
+  // Ids of the workspaces this person may open. An owner may open all of them.
+  workspaces: string[]
 }
 
 // What changed, so open browsers know what to load again. Ids only, no content.
 export interface ChangeEvent {
-  type: 'tree' | 'page' | 'database' | 'comments' | 'members'
+  type: 'tree' | 'page' | 'database' | 'comments' | 'members' | 'workspaces'
   id?: string
 }
 

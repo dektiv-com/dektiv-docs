@@ -1,6 +1,6 @@
 # Slate rules
 
-This repository holds Slate: a self-hosted workspace for documents and databases with an MCP server. The README says what it does and how to run it. The decisions and their reasons are in `docs/decisions.md`.
+This repository holds Slate: self-hosted workspaces for documents and databases with an MCP server. It was called Dektiv Docs until 27 December 2026, and the product name has no "Dektiv" in it. The README says what it does and how to run it. The decisions and their reasons are in `docs/decisions.md`.
 
 ## Ownership
 
@@ -23,7 +23,8 @@ Claude Code writes every file here on the user's instruction. No human edits fil
 - Database filtering, sorting, grouping and formulas live in `shared/` so a view shows the same rows in the browser and through MCP.
 - Schema changes go in a new numbered file under `migrations/`. Never edit a migration that has shipped.
 - Only the SHA-256 of a session, invitation, API or OAuth token is stored. Never log one.
-- A change to sign-in, sessions, the Origin check, page visibility (`private_to`, public links) or the OAuth flow needs a test that fails without it.
+- A change to sign-in, sessions, the Origin check, page visibility (workspace membership, `private_to`, public links) or the OAuth flow needs a test that fails without it.
+- Every query that lists or finds pages for a member is limited to the workspaces in `user.workspaces`. A page is loaded for a member through `loadPage`, which checks its workspace.
 - Check the current MCP and OAuth guidance before changing the MCP sign-in. Do not rely on memory.
 - Record a decision that changes how the app works in `docs/decisions.md`, with its reason.
 

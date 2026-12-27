@@ -5,7 +5,7 @@ import type { IncomingMessage, Server } from 'node:http'
 import { extname, join, normalize, resolve } from 'node:path'
 import { WebSocketServer } from 'ws'
 import { createApp } from './app.ts'
-import { SESSION_COOKIE, userFromSession } from './auth.ts'
+import { sessionCookie, userFromSession } from './auth.ts'
 import { Collab } from './collab.ts'
 import { loadConfig, type Config } from './config.ts'
 import { Hub, type Ctx } from './context.ts'
@@ -71,7 +71,10 @@ export function attachCollab(server: Server, ctx: Ctx) {
       const origin = req.headers.origin
       if (origin && new URL(origin).host !== req.headers.host && new URL(origin).origin !== new URL(ctx.config.baseUrl).origin)
         return socket.destroy()
-      const user = await userFromSession(ctx.db, cookie(req, SESSION_COOKIE))
+      const user = await userFromSession(
+        ctx.db,
+        sessionCookie((n) => cookie(req, n)),
+      )
       if (!user) return socket.destroy()
       wss.handleUpgrade(req, socket, head, (ws) => {
         const request = new Request(`http://${req.headers.host ?? 'localhost'}${req.url}`, {
@@ -114,7 +117,7 @@ async function main() {
     }
     const index = await readFile(join(webDir, 'index.html'), 'utf8').catch(() => null)
     if (!index) return c.text('The web app is not built. Run pnpm build.', 503)
-    const front = frontPage(config.publicHome, path, !!getCookie(c, SESSION_COOKIE))
+    const front = frontPage(config.publicHome, path, !!sessionCookie((n) => getCookie(c, n)))
     if (front.redirect) return c.redirect(front.redirect, 302)
     const html = front.indexable ? index.replace(/\s*<meta name="robots"[^>]*>/, '') : index
     return c.html(html, 200, { 'Cache-Control': 'no-cache', 'Content-Security-Policy': CSP })

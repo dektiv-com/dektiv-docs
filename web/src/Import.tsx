@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { navigate } from './store.ts'
+import { getState, navigate } from './store.ts'
 import { Modal, toast } from './ui.tsx'
 
 export function ImportDialog({ onClose, parentId }: { onClose: () => void; parentId?: string }) {
@@ -16,6 +16,7 @@ export function ImportDialog({ onClose, parentId }: { onClose: () => void; paren
       for (const file of files) {
         const q = new URLSearchParams({ name: file.name })
         if (parentId) q.set('parentId', parentId)
+        else if (getState().workspaceId) q.set('workspace', getState().workspaceId!)
         if (isPrivate) q.set('private', '1')
         const res = await fetch(`/api/import?${q}`, { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: file })
         const data = await res.json().catch(() => null)

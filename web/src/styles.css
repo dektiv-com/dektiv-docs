@@ -362,6 +362,65 @@ input[type='checkbox'] {
 .workspace:hover {
   background: var(--bg-hover);
 }
+.workspace-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+/* The square beside a workspace name. */
+.workspace-tile {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  border-radius: 6px;
+  background: #334155;
+  color: #fff;
+  font-weight: 650;
+  line-height: 1;
+}
+.workspace-item.current {
+  font-weight: 600;
+}
+.home-workspace {
+  margin: 0 0 2px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.workspace-card {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 12px 14px;
+  margin: 12px 0;
+  background: var(--bg-raised);
+}
+.workspace-card-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.workspace-card-head .inline-form {
+  margin: 0;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+.workspace-card-head .inline-form input:not(.icon-input) {
+  min-width: 150px;
+}
+.workspace-card-head .icon-input {
+  flex: none;
+  width: 52px;
+  text-align: center;
+}
+.workspace-people {
+  margin-top: 10px;
+}
+.join-list {
+  border: 0;
+  padding: 0;
+  margin: 10px 0 0;
+}
 .brand {
   width: 22px;
   height: 22px;

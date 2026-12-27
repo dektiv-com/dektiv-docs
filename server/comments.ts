@@ -24,7 +24,7 @@ export async function addComment(
   input: { body: unknown; threadId?: unknown; quote?: unknown },
   via?: string,
 ) {
-  await loadPage(ctx.db, user, pageId)
+  const page = await loadPage(ctx.db, user, pageId)
   const body = String(input.body ?? '').trim()
   if (!body) throw badRequest('Write a comment first.')
   if (body.length > 10000) throw badRequest('That comment is too long.')
@@ -52,12 +52,13 @@ export async function addComment(
   )
   ctx.hub.emit({ type: 'comments', id: pageId })
   // Not awaited: the member's comment is saved whether or not Claude can be reached.
-  if (ask) void tellClaude(ctx, pageId, threadId ?? id, id)
+  if (ask) void tellClaude(ctx, { pageId, threadId: threadId ?? id, commentId: id, workspaceId: page.workspace_id })
   return id
 }
 
-async function tellClaude(ctx: Ctx, pageId: string, threadId: string, commentId: string) {
-  const sent = await notifyClaude(ctx, { pageId, threadId, commentId })
+async function tellClaude(ctx: Ctx, where: { pageId: string; threadId: string; commentId: string; workspaceId: string }) {
+  const { pageId, commentId } = where
+  const sent = await notifyClaude(ctx, where)
   try {
     await ctx.db.query('update comments set claude_state = $2 where id = $1', [commentId, sent ? 'sent' : 'failed'])
     ctx.hub.emit({ type: 'comments', id: pageId })

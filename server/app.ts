@@ -13,6 +13,7 @@ import { mcpRoutes } from './mcp.ts'
 import { oauthRoutes } from './oauth.ts'
 import * as pages from './pages.ts'
 import * as transfer from './transfer.ts'
+import * as workspaces from './workspaces.ts'
 
 export type Env = { Variables: { user: User; sessionToken: string | undefined } }
 
@@ -77,7 +78,10 @@ export function createApp(ctx: Ctx) {
 
   // Routes that work without a session.
   api.get('/auth/state', async (c) => {
-    const user = await auth.userFromSession(db, getCookie(c, auth.SESSION_COOKIE))
+    const user = await auth.userFromSession(
+      db,
+      auth.sessionCookie((n) => getCookie(c, n)),
+    )
     return c.json({ setupNeeded: !(await auth.hasUsers(db)), user, claudeMention: !!user && !!config.claude })
   })
   api.post('/auth/setup', async (c) => {
@@ -91,8 +95,12 @@ export function createApp(ctx: Ctx) {
     return c.json({ user })
   })
   api.post('/auth/sign-out', async (c) => {
-    await auth.signOut(db, getCookie(c, auth.SESSION_COOKIE))
+    await auth.signOut(
+      db,
+      auth.sessionCookie((n) => getCookie(c, n)),
+    )
     deleteCookie(c, auth.SESSION_COOKIE, { path: '/' })
+    deleteCookie(c, auth.OLD_SESSION_COOKIE, { path: '/' })
     return c.json({ ok: true })
   })
   api.get('/auth/invite/:token', async (c) => {
@@ -151,7 +159,10 @@ export function createApp(ctx: Ctx) {
   })
 
   api.get('/files/:id', async (c) => {
-    const user = await auth.userFromSession(db, getCookie(c, auth.SESSION_COOKIE))
+    const user = await auth.userFromSession(
+      db,
+      auth.sessionCookie((n) => getCookie(c, n)),
+    )
     const f = await readFile(ctx, user, c.req.param('id'), c.req.query('share'))
     const disposition = f.inline ? 'inline' : 'attachment'
     return c.body(new Uint8Array(f.data), 200, {
@@ -164,7 +175,7 @@ export function createApp(ctx: Ctx) {
 
   // Everything below needs a signed-in member.
   api.use('*', async (c, next) => {
-    const token = getCookie(c, auth.SESSION_COOKIE)
+    const token = auth.sessionCookie((n) => getCookie(c, n))
     const user = await auth.userFromSession(db, token)
     if (!user) throw new HttpError(401, 'Sign in to continue.')
     c.set('user', user)
@@ -194,7 +205,23 @@ export function createApp(ctx: Ctx) {
   )
 
   // Members and account
-  api.get('/members', async (c) => c.json(await auth.listMembers(db)))
+  api.get('/members', async (c) => c.json(await auth.listMembers(db, U(c))))
+
+  // Workspaces
+  api.get('/workspaces', async (c) => c.json(await workspaces.listWorkspaces(db, U(c))))
+  api.post('/workspaces', async (c) => c.json({ id: await workspaces.createWorkspace(ctx, U(c), await body(c)) }))
+  api.patch('/workspaces/:id', async (c) => {
+    await workspaces.updateWorkspace(ctx, U(c), c.req.param('id'), await body(c))
+    return c.json({ ok: true })
+  })
+  api.delete('/workspaces/:id', async (c) => {
+    await workspaces.deleteWorkspace(ctx, U(c), c.req.param('id'))
+    return c.json({ ok: true })
+  })
+  api.put('/workspaces/:id/members/:userId', async (c) => {
+    await workspaces.setMember(ctx, U(c), c.req.param('id'), c.req.param('userId'), !!(await body(c)).on)
+    return c.json({ ok: true })
+  })
   api.post('/invites', async (c) => {
     const token = await auth.createInvite(db, U(c), await body(c))
     ctx.hub.emit({ type: 'members' })
@@ -222,16 +249,23 @@ export function createApp(ctx: Ctx) {
   })
 
   // Pages
-  api.get('/tree', async (c) => c.json(await pages.listTree(ctx, U(c))))
-  api.get('/home', async (c) => c.json(await pages.listHome(ctx, U(c))))
-  api.get('/search', async (c) => c.json(await pages.search(ctx, U(c), c.req.query('q') ?? '')))
-  api.get('/trash', async (c) => c.json(await pages.listTrash(ctx, U(c))))
+  // Lists take ?workspace=<id>. Without it they cover every workspace the member is in.
+  const W = (c: Context<Env>) => c.req.query('workspace') || null
+  api.get('/tree', async (c) => c.json(await pages.listTree(ctx, U(c), W(c))))
+  api.get('/home', async (c) => c.json(await pages.listHome(ctx, U(c), W(c))))
+  api.get('/search', async (c) => c.json(await pages.search(ctx, U(c), c.req.query('q') ?? '', 20, W(c))))
+  api.get('/trash', async (c) => c.json(await pages.listTrash(ctx, U(c), W(c))))
   api.post('/pages', async (c) => {
     const b = await body(c)
     const content = typeof b.markdown === 'string' ? markdownToDoc(b.markdown) : b.content
     let id: string
     if (b.templateId)
-      id = await pages.duplicatePage(ctx, U(c), b.templateId, { parentId: b.parentId ?? null, title: b.title ?? '', asTemplate: false })
+      id = await pages.duplicatePage(ctx, U(c), b.templateId, {
+        parentId: b.parentId ?? null,
+        workspaceId: b.workspaceId,
+        title: b.title ?? '',
+        asTemplate: false,
+      })
     else id = await pages.createPage(ctx, U(c), { ...b, content })
     if (b.afterId || b.beforeId)
       await pages.movePage(ctx, U(c), id, { parentId: b.parentId ?? null, afterId: b.afterId, beforeId: b.beforeId, private: b.private })
@@ -324,6 +358,7 @@ export function createApp(ctx: Ctx) {
         name: c.req.query('name') ?? 'import.md',
         data: await readUpload(c),
         parentId: c.req.query('parentId') || null,
+        workspaceId: W(c),
         private: c.req.query('private') === '1',
       }),
     ),

@@ -155,7 +155,10 @@ export function oauthRoutes(ctx: Ctx) {
   }
 
   routes.get('/oauth/authorize', async (c) => {
-    const user = await auth.userFromSession(db, getCookie(c, auth.SESSION_COOKIE))
+    const user = await auth.userFromSession(
+      db,
+      auth.sessionCookie((n) => getCookie(c, n)),
+    )
     if (!user) {
       const next = new URL(c.req.url)
       return c.redirect(`/sign-in?next=${encodeURIComponent(next.pathname + next.search)}`)
@@ -188,7 +191,10 @@ export function oauthRoutes(ctx: Ctx) {
     const origin = c.req.header('origin')
     if (!origin || (new URL(origin).origin !== new URL(config.baseUrl).origin && new URL(origin).host !== c.req.header('host')))
       return c.html(page('Cannot connect', '<h1>This request did not come from the consent page</h1>'), 403)
-    const user = await auth.userFromSession(db, getCookie(c, auth.SESSION_COOKIE))
+    const user = await auth.userFromSession(
+      db,
+      auth.sessionCookie((n) => getCookie(c, n)),
+    )
     if (!user) return c.redirect('/sign-in')
     const form = (await c.req.parseBody()) as Record<string, string>
     const r = await readRequest(form)

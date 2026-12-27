@@ -35,6 +35,7 @@ interface DatabaseRecord {
   description: string
   properties: Property[]
   privateTo: string | null
+  workspaceId: string
 }
 
 export async function loadDatabase(db: Queryable, user: User | null, id: string): Promise<DatabaseRecord> {
@@ -48,6 +49,7 @@ export async function loadDatabase(db: Queryable, user: User | null, id: string)
     description: r.rows[0].description,
     properties: r.rows[0].properties,
     privateTo: page.private_to,
+    workspaceId: page.workspace_id,
   }
 }
 
@@ -225,7 +227,7 @@ function uniqueName(properties: Property[], wanted: string, exceptId?: string): 
   return name
 }
 
-async function applyTypeSettings(ctx: Ctx, user: User, p: Property, input: PropertyInput) {
+async function applyTypeSettings(ctx: Ctx, user: User, workspaceId: string, p: Property, input: PropertyInput) {
   if (input.options !== undefined) p.options = cleanOptions(input.options, p.type)
   if (['select', 'multi_select'].includes(p.type)) p.options ??= []
   else if (p.type === 'status') {
@@ -236,7 +238,11 @@ async function applyTypeSettings(ctx: Ctx, user: User, p: Property, input: Prope
   if (p.type === 'relation') {
     const target = input.relation?.databaseId ?? p.relation?.databaseId
     if (!target) throw badRequest('A relation needs the database it points to.')
-    await loadDatabase(ctx.db, user, target)
+    // Rows of the other database are shown to everyone who can read this one, so both must be in one workspace.
+    // An older relation is left as it is, so a database that was moved can still be edited.
+    const other = await loadDatabase(ctx.db, user, target)
+    if (input.relation?.databaseId && other.workspaceId !== workspaceId)
+      throw badRequest('A relation can only point to a database in the same workspace.')
     p.relation = { databaseId: target }
   } else delete p.relation
   if (p.type === 'rollup') {
@@ -257,7 +263,7 @@ export async function addProperty(ctx: Ctx, user: User, databaseId: string, inpu
   const type = input.type ?? 'text'
   if (!PROPERTY_TYPES.includes(type) || type === 'title') throw badRequest(`Unknown property type ${type}.`)
   const p: Property = { id: shortId(), name: uniqueName(d.properties, input.name ?? ''), type }
-  await applyTypeSettings(ctx, user, p, input)
+  await applyTypeSettings(ctx, user, d.workspaceId, p, input)
   await saveProperties(ctx, databaseId, [...d.properties, p])
   return p
 }
@@ -323,7 +329,7 @@ export async function updateProperty(
     const optionTypes = ['select', 'status', 'multi_select']
     if (!(optionTypes.includes(current.type) && optionTypes.includes(p.type))) delete p.options
   }
-  await applyTypeSettings(ctx, user, p, input)
+  await applyTypeSettings(ctx, user, d.workspaceId, p, input)
   if (typeChanged) {
     const people = await loadPeople(ctx.db)
     const rows = await ctx.db.query('select id, props from pages where parent_id = $1 and is_row', [databaseId])
@@ -806,13 +812,19 @@ function guessType(values: string[]): PropertyType {
 export async function importCsv(
   ctx: Ctx,
   user: User,
-  input: { parentId?: string | null; title: string; csv: string; private?: boolean },
+  input: { parentId?: string | null; workspaceId?: string | null; title: string; csv: string; private?: boolean },
 ): Promise<string> {
   const table = parseCsv(input.csv)
   if (table.length < 1) throw badRequest('That file has no rows.')
   if (table.length > 5001) throw badRequest('That file has more than 5,000 rows. Split it first.')
   const [header, ...body] = table
-  const databaseId = await createPage(ctx, user, { parentId: input.parentId, title: input.title, kind: 'database', private: input.private })
+  const databaseId = await createPage(ctx, user, {
+    parentId: input.parentId,
+    workspaceId: input.workspaceId,
+    title: input.title,
+    kind: 'database',
+    private: input.private,
+  })
   const columns: Array<{ index: number; property: Property }> = []
   for (let i = 1; i < header.length; i++) {
     const type = guessType(body.map((r) => r[i] ?? ''))

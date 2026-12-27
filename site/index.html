@@ -25,7 +25,7 @@
         <a href="#app">The app</a>
         <a href="#host">Host it</a>
         <a href="https://help.slate.dektiv.com/">Help</a>
-        <a href="https://github.com/dektiv-com/dektiv-docs">GitHub</a>
+        <a href="https://github.com/dektiv-com/slate">GitHub</a>
       </nav>
     </header>
 
@@ -39,7 +39,7 @@
           </p>
           <p class="actions">
             <a class="button primary" href="https://help.slate.dektiv.com/">Read the help pages</a>
-            <a class="button" href="https://github.com/dektiv-com/dektiv-docs">Get the code on GitHub</a>
+            <a class="button" href="https://github.com/dektiv-com/slate">Get the code on GitHub</a>
           </p>
         </div>
 
@@ -123,6 +123,19 @@
           </article>
         </div>
 
+        <figure class="shot">
+          <picture>
+            <source srcset="/img/app-connect-dark.webp" media="(prefers-color-scheme: dark)" />
+            <img
+              src="/img/app-connect-light.webp"
+              alt="The Connect AI apps settings in Slate, with the MCP server address, connected apps and API tokens."
+              width="1920"
+              height="1200"
+              loading="lazy"
+            />
+          </picture>
+        </figure>
+
         <div class="can">
           <h3>What Claude can do once it is connected</h3>
           <ul>
@@ -141,7 +154,37 @@
 
       <section id="app">
         <h2>What is in the app</h2>
+        <div class="shots">
+          <figure class="shot">
+            <picture>
+              <source srcset="/img/app-page-dark.webp" media="(prefers-color-scheme: dark)" />
+              <img
+                src="/img/app-page-light.webp"
+                alt="A Slate page called Launch notes, with a list, a callout and a to-do list, and the page tree in the sidebar."
+                width="1920"
+                height="1200"
+                loading="lazy"
+              />
+            </picture>
+          </figure>
+          <figure class="shot">
+            <picture>
+              <source srcset="/img/app-board-dark.webp" media="(prefers-color-scheme: dark)" />
+              <img
+                src="/img/app-board-light.webp"
+                alt="A Slate database called Launch checklist shown as a board with To do, In progress and Done columns."
+                width="1920"
+                height="1200"
+                loading="lazy"
+              />
+            </picture>
+          </figure>
+        </div>
         <dl class="features">
+          <div>
+            <dt>Workspaces</dt>
+            <dd>One install holds any number of workspaces, each with its own pages and members. Switch from the top of the sidebar.</dd>
+          </div>
           <div>
             <dt>Pages</dt>
             <dd>Pages nest inside pages. Each member has a private section. Several people can edit a page at once.</dd>
@@ -212,7 +255,7 @@ node dist/main.js</code></pre>
     <footer>
       <p>Slate is built by <a href="https://dektiv.com/">Dektiv Ltd</a> and published under the MIT licence.</p>
       <p>
-        <a href="https://github.com/dektiv-com/dektiv-docs">GitHub</a>
+        <a href="https://github.com/dektiv-com/slate">GitHub</a>
         <a href="https://help.slate.dektiv.com/">Help</a>
       </p>
     </footer>

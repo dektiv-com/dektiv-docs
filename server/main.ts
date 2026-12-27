@@ -1,4 +1,5 @@
 import { serve } from '@hono/node-server'
+import { getCookie } from 'hono/cookie'
 import { readFile, stat } from 'node:fs/promises'
 import type { IncomingMessage, Server } from 'node:http'
 import { extname, join, normalize, resolve } from 'node:path'
@@ -42,6 +43,15 @@ export function createContext(config: Config, db: Db): Ctx {
   const ctx = { config, db, hub } as Ctx
   ctx.collab = new Collab(db, hub, (user, pageId) => canEdit(ctx, user, pageId))
   return ctx
+}
+
+// With PUBLIC_HOME set, a visitor with no session cookie who opens the front page is sent to that public link,
+// and the pages of that link may be listed by search engines. Every other page keeps the noindex tag.
+export function frontPage(publicHome: string | null, path: string, hasSession: boolean): { redirect?: string; indexable: boolean } {
+  if (!publicHome) return { indexable: false }
+  const home = `/s/${publicHome}`
+  if (path === '/' && !hasSession) return { redirect: home, indexable: false }
+  return { indexable: path === home || path.startsWith(`${home}/`) }
 }
 
 function cookie(req: IncomingMessage, name: string): string | undefined {
@@ -104,7 +114,10 @@ async function main() {
     }
     const index = await readFile(join(webDir, 'index.html'), 'utf8').catch(() => null)
     if (!index) return c.text('The web app is not built. Run pnpm build.', 503)
-    return c.html(index, 200, { 'Cache-Control': 'no-cache', 'Content-Security-Policy': CSP })
+    const front = frontPage(config.publicHome, path, !!getCookie(c, SESSION_COOKIE))
+    if (front.redirect) return c.redirect(front.redirect, 302)
+    const html = front.indexable ? index.replace(/\s*<meta name="robots"[^>]*>/, '') : index
+    return c.html(html, 200, { 'Cache-Control': 'no-cache', 'Content-Security-Policy': CSP })
   })
 
   const server = serve({ fetch: app.fetch, port: config.port, hostname: '0.0.0.0' }, (info) => {

@@ -36,6 +36,7 @@ Dektiv Docs was built on 26 December 2026 from one instruction: build our own re
 21. Only the SHA-256 of a session, invitation, API or OAuth token is stored. Reason: a leaked database then gives nobody a working token.
 22. Requests that change data must carry the app's own origin. Reason: it stops other sites from acting with a member's cookie without needing a token in every form.
 23. Uploaded files are sent as downloads, except common picture types. Reason: an uploaded HTML or SVG file shown in the app's own origin could run script as the member viewing it.
+24. A public link with sub pages lists them as a menu, and `PUBLIC_HOME` can name one public link as the front page for visitors who are not signed in. Search engines may list the pages of that link only; every other page keeps its noindex tag. Reason: a help site can then be written in the app and served by it, with no second tool. The menu leaves out private and deleted pages and database rows. The number is out of order because decisions are numbered as they are made.
 
 ## MCP
 

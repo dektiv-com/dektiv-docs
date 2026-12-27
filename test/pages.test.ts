@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { Client, harness, member, owner, type Harness } from './helpers.ts'
+import { frontPage } from '../server/main.ts'
 
 let h: Harness
 let ada: Client
@@ -103,6 +104,35 @@ describe('pages', () => {
     expect((await anon.raw('GET', `/api/public/${publicId}/${other}`)).status).toBe(404)
     await ada.put(`/api/pages/${a}/public`, { on: false })
     expect((await anon.raw('GET', `/api/public/${publicId}`)).status).toBe(404)
+  })
+
+  it('lists the pages of a public link, without private, deleted or outside pages', async () => {
+    const root = (await ada.post('/api/pages', { title: 'Help' })).id
+    const guide = (await ada.post('/api/pages', { title: 'Guide', parentId: root })).id
+    const step = (await ada.post('/api/pages', { title: 'Step', parentId: guide })).id
+    const gone = (await ada.post('/api/pages', { title: 'Gone', parentId: root })).id
+    await ada.del(`/api/pages/${gone}`)
+    const outside = (await ada.post('/api/pages', { title: 'Outside' })).id
+    const { publicId } = await ada.put(`/api/pages/${root}/public`, { on: true })
+    await h.ctx.db.query('update pages set private_to = created_by where id = $1', [guide])
+    const anon = new Client(h.app)
+    let tree = (await anon.get(`/api/public/${publicId}`)).tree
+    expect(tree.map((p: any) => p.title)).toEqual(['Help'])
+    await h.ctx.db.query('update pages set private_to = null where id = $1', [guide])
+    tree = (await anon.get(`/api/public/${publicId}/${step}`)).tree
+    expect(tree.map((p: any) => p.title).sort()).toEqual(['Guide', 'Help', 'Step'])
+    expect(tree.find((p: any) => p.id === root).parentId).toBeNull()
+    expect(tree.some((p: any) => p.id === outside || p.id === gone)).toBe(false)
+  })
+
+  it('sends a signed-out visitor to the public front page only when one is set', () => {
+    const id = 'ab12'.repeat(12)
+    expect(frontPage(null, '/', false)).toEqual({ indexable: false })
+    expect(frontPage(id, '/', false)).toEqual({ redirect: `/s/${id}`, indexable: false })
+    expect(frontPage(id, '/', true)).toEqual({ indexable: false })
+    expect(frontPage(id, `/s/${id}/abc`, false)).toEqual({ indexable: true })
+    expect(frontPage(id, `/s/${'cd34'.repeat(12)}`, false)).toEqual({ indexable: false })
+    expect(frontPage(id, '/p/abc', true)).toEqual({ indexable: false })
   })
 
   it('threads comments', async () => {

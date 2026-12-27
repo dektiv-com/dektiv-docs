@@ -34,7 +34,7 @@ Around the pages
 - Write `@Claude` in a comment to ask Claude. It answers in the same thread. This needs the setup under [Ask Claude in a comment](#ask-claude-in-a-comment).
 - Page history. A version is kept at most every ten minutes while a page changes, and the last 100 are kept.
 - Full text search across titles and content (Ctrl K).
-- Public read-only links for a page and its sub pages.
+- Public read-only links for a page and its sub pages. A link with sub pages shows them as a menu, so a page tree can serve as a help site.
 - Import Markdown, CSV and zip files, including a Notion export in the "Markdown & CSV" format.
 - Export a page as Markdown or HTML, a database as CSV, or a page with everything under it as a zip. Print gives a PDF.
 - Light and dark mode, and a layout that works on a phone.
@@ -118,8 +118,11 @@ Settings, as environment variables:
 | `PORT`              | no                | Port to listen on. Default 3000.                                                                                 |
 | `NODE_ENV`          | no                | Set to `production` for secure cookies.                                                                          |
 | `MAX_UPLOAD_MB`     | no                | Largest upload. Default 25.                                                                                      |
+| `PUBLIC_HOME`       | no                | The id of a public link, the part after `/s/`. Visitors who are not signed in and open `/` are sent to it.       |
 | `CLAUDE_FIRE_URL`   | no                | The address that starts Claude when a comment mentions `@Claude`. See Ask Claude in a comment.                   |
 | `CLAUDE_FIRE_TOKEN` | no                | The token for that address. A secret. The mention is off unless both are set.                                    |
+
+With `PUBLIC_HOME` set, search engines may list the pages of that link and no others, and members sign in at `/sign-in`.
 
 `GET /health` answers `{"ok":true}` when the server and database are up. `railway.json` holds the same build, start and health check settings for Railway.
 

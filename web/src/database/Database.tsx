@@ -98,7 +98,7 @@ export function DatabaseView({
 }) {
   const [data, setData] = useState<DatabaseData | null>(null)
   const [error, setError] = useState('')
-  const [viewId, setViewId] = useState<string | null>(() => localStorage.getItem(`dd.view.${id}`) ?? initialViewId ?? null)
+  const [viewId, setViewId] = useState<string | null>(() => localStorage.getItem(`slate.view.${id}`) ?? initialViewId ?? null)
   const [peek, setPeek] = useState<string | null>(null)
   const [query, setQuery] = useState('')
   const [tick, setTick] = useState(0)
@@ -179,7 +179,7 @@ export function DatabaseView({
 
   const selectView = (v: string) => {
     setViewId(v)
-    localStorage.setItem(`dd.view.${id}`, v)
+    localStorage.setItem(`slate.view.${id}`, v)
   }
   const Body =
     { table: TableView, board: BoardView, list: ListView, gallery: GalleryView, calendar: CalendarView, timeline: TimelineView }[

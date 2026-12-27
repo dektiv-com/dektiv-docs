@@ -60,7 +60,7 @@ export function PageView({ id, peek, onClose }: { id: string; peek?: boolean; on
     [id],
   )
   useEffect(() => {
-    if (page && !peek) document.title = `${pageTitle(page)} · Dektiv Docs`
+    if (page && !peek) document.title = `${pageTitle(page)} · Slate`
   }, [page?.title, peek])
 
   // A click on commented text opens the comments.

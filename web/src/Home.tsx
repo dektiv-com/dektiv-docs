@@ -15,7 +15,7 @@ export function Home() {
   const tree = useStore((s) => s.tree)
   const [data, setData] = useState<HomeData | null>(null)
   useEffect(() => {
-    document.title = 'Dektiv Docs'
+    document.title = 'Slate'
     get<HomeData>('/home').then(setData)
   }, [tree])
   const hour = new Date().getHours()

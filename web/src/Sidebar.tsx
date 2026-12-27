@@ -4,7 +4,7 @@ import { ImportDialog } from './Import.tsx'
 import { getState, loadFavorites, navigate, pageIcon, pageTitle, usePath, useStore, type PageSummary } from './store.ts'
 import { anchorOf, guard, Icon, MenuDivider, MenuItem, Popover, toast, type Anchor } from './ui.tsx'
 
-const EXPANDED_KEY = 'dd.expanded'
+const EXPANDED_KEY = 'slate.expanded'
 const readExpanded = (): Set<string> => {
   try {
     return new Set(JSON.parse(localStorage.getItem(EXPANDED_KEY) ?? '[]'))
@@ -103,7 +103,7 @@ export function Sidebar({ onSearch }: { onSearch: () => void }) {
     <nav className="sidebar" aria-label="Pages">
       <button type="button" className="workspace" onClick={(e) => setUserMenu(anchorOf(e.currentTarget))}>
         <img src="/favicon.svg" alt="" width="22" height="22" />
-        <span className="grow">Dektiv Docs</span>
+        <span className="grow">Slate</span>
         <Icon name="down" size={14} />
       </button>
       {userMenu && (
@@ -173,7 +173,7 @@ export function Sidebar({ onSearch }: { onSearch: () => void }) {
 }
 
 function dropOnSection(e: React.DragEvent, isPrivate: boolean) {
-  const id = e.dataTransfer.getData('application/x-dd-page')
+  const id = e.dataTransfer.getData('application/x-slate-page')
   if (!id || (e.target as Element).closest('.tree-row')) return
   e.preventDefault()
   guard(post(`/pages/${id}/move`, { parentId: null, private: isPrivate }))
@@ -210,7 +210,7 @@ function TreeItem({
     return y < 0.28 ? 'before' : y > 0.72 ? 'after' : 'inside'
   }
   const onDrop = (e: React.DragEvent) => {
-    const id = e.dataTransfer.getData('application/x-dd-page')
+    const id = e.dataTransfer.getData('application/x-slate-page')
     const z = zoneOf(e)
     setZone(null)
     if (!id || id === page.id) return
@@ -237,11 +237,11 @@ function TreeItem({
         style={{ paddingLeft: 6 + depth * 14 }}
         draggable
         onDragStart={(e) => {
-          e.dataTransfer.setData('application/x-dd-page', page.id)
+          e.dataTransfer.setData('application/x-slate-page', page.id)
           e.dataTransfer.effectAllowed = 'move'
         }}
         onDragOver={(e) => {
-          if (!e.dataTransfer.types.includes('application/x-dd-page')) return
+          if (!e.dataTransfer.types.includes('application/x-slate-page')) return
           e.preventDefault()
           setZone(zoneOf(e))
         }}

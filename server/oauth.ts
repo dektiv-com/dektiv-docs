@@ -63,7 +63,7 @@ export function oauthRoutes(ctx: Ctx) {
       authorization_servers: [config.baseUrl],
       scopes_supported: SCOPES,
       bearer_methods_supported: ['header'],
-      resource_name: 'Dektiv Docs',
+      resource_name: 'Slate',
     })
   routes.get('/.well-known/oauth-protected-resource', protectedResource)
   routes.get('/.well-known/oauth-protected-resource/mcp', protectedResource)

@@ -11,7 +11,7 @@ const SECTIONS = [
 
 export function Settings({ section }: { section: string }) {
   useEffect(() => {
-    document.title = 'Settings · Dektiv Docs'
+    document.title = 'Settings · Slate'
   }, [])
   return (
     <div className="page-scroll">
@@ -351,7 +351,7 @@ function Connections() {
                 Copy
               </button>
             </div>
-            <pre className="code-sample">{`claude mcp add --transport http dektiv-docs ${data.mcpUrl} \\\n  --header "Authorization: Bearer <token>"`}</pre>
+            <pre className="code-sample">{`claude mcp add --transport http slate ${data.mcpUrl} \\\n  --header "Authorization: Bearer <token>"`}</pre>
           </div>
         )}
       </section>

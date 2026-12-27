@@ -153,7 +153,7 @@ export function embedUrl(raw: string): string | null {
     if (host === 'youtu.be') return `https://www.youtube-nocookie.com/embed${u.pathname}`
     if (host === 'vimeo.com' && /^\/\d+/.test(u.pathname)) return `https://player.vimeo.com/video${u.pathname}`
     if (host === 'loom.com' && u.pathname.startsWith('/share/')) return `https://www.loom.com/embed/${u.pathname.slice(7)}`
-    if (host === 'figma.com') return `https://www.figma.com/embed?embed_host=dektiv-docs&url=${encodeURIComponent(raw)}`
+    if (host === 'figma.com') return `https://www.figma.com/embed?embed_host=slate&url=${encodeURIComponent(raw)}`
     return u.toString()
   } catch {
     return null

@@ -1,6 +1,6 @@
 # Decisions
 
-Dektiv Docs was built on 26 December 2026 from one instruction: build our own replacement for the document side of Notion, in a public repository, and make every decision along the way. Each decision below was made by Claude Code, not by the founders. Any of them can be changed.
+Slate was built on 26 December 2026, under the name Dektiv Docs, from one instruction: build our own replacement for the document side of Notion, in a public repository, and make every decision along the way. Each decision below was made by Claude Code, not by the founders. Any of them can be changed.
 
 ## Scope
 

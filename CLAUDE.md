@@ -1,6 +1,6 @@
-# Dektiv Docs rules
+# Slate rules
 
-This repository holds Dektiv Docs: a self-hosted workspace for documents and databases with an MCP server. The README says what it does and how to run it. The decisions and their reasons are in `docs/decisions.md`.
+This repository holds Slate: a self-hosted workspace for documents and databases with an MCP server. The README says what it does and how to run it. The decisions and their reasons are in `docs/decisions.md`.
 
 ## Ownership
 

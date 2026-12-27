@@ -7,7 +7,7 @@ function Card({ title, children, intro }: { title: string; intro?: ReactNode; ch
     <div className="center-screen">
       <div className="auth-card">
         <div className="brand">
-          <img src="/favicon.svg" alt="" width="28" height="28" /> Dektiv Docs
+          <img src="/favicon.svg" alt="" width="28" height="28" /> Slate
         </div>
         <h1>{title}</h1>
         {intro && <p className="muted">{intro}</p>}

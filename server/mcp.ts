@@ -14,7 +14,7 @@ import { HttpError } from './errors.ts'
 import * as pages from './pages.ts'
 
 const INSTRUCTIONS = [
-  'Dektiv Docs is a workspace of pages and databases, like a wiki with tables.',
+  'Slate is a workspace of pages and databases, like a wiki with tables.',
   'A page has a title and Markdown content, and can hold sub pages. A database is a page whose children are rows; every row is itself a page with property values and its own content.',
   'Find things with search or list_pages, read with get_page and query_database, and change them with the create and update tools. Ids are 24 character hex strings.',
   'Page content is Markdown. Callouts are written as ":::callout {icon="💡"}" blocks and toggles as ":::details" blocks; keep blocks you do not understand as they are.',
@@ -117,7 +117,7 @@ export function mcpRoutes(ctx: Ctx) {
   })
 
   function buildServer(user: User, scopes: string[], app: string): McpServer {
-    const server = new McpServer({ name: 'dektiv-docs', title: 'Dektiv Docs', version: '0.1.0' }, { instructions: INSTRUCTIONS })
+    const server = new McpServer({ name: 'slate', title: 'Slate', version: '0.2.0' }, { instructions: INSTRUCTIONS })
     const canWrite = scopes.includes('write')
 
     // Registers a tool. Errors a person could fix come back as tool errors with the reason, not as protocol failures.

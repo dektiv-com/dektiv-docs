@@ -12,7 +12,7 @@ export async function notifyClaude(ctx: Ctx, where: { pageId: string; threadId: 
   const claude = ctx.config.claude
   if (!claude) return false
   const text = [
-    'A workspace member mentioned @Claude in a Dektiv Docs comment.',
+    'A workspace member mentioned @Claude in a Slate comment.',
     `page_id: ${where.pageId}`,
     `thread_id: ${where.threadId}`,
     `comment_id: ${where.commentId}`,

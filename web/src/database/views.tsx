@@ -7,7 +7,7 @@ import { CellDisplay, Chip, EditableCell } from './cells.tsx'
 import { useDb } from './Database.tsx'
 import { NewPropertyButton, PropertyMenu, TYPE_ICONS } from './PropertyMenu.tsx'
 
-const DRAG = 'application/x-dd-row'
+const DRAG = 'application/x-slate-row'
 
 function useGroups(): Group[] {
   const db = useDb()

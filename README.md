@@ -1,8 +1,8 @@
-# Dektiv Docs
+# Slate
 
 A workspace for documents and databases that you host yourself, with an MCP server so an AI app such as Claude can read and edit it. It covers the document side of Notion: pages, a block editor, databases with six kinds of view, comments, history, search, sharing, import and export. It has no email, calendar app or AI features of its own.
 
-Dektiv Ltd built it for its own use and publishes it under the MIT licence.
+Slate is open source under the MIT licence. Dektiv Ltd built it for its own use and maintains it. It was first published as Dektiv Docs.
 
 ## What it does
 
@@ -81,8 +81,8 @@ You need Node 22 or newer, pnpm and PostgreSQL 14 or newer.
 
 ```sh
 pnpm install
-createdb docs
-DATABASE_URL=postgres://localhost/docs pnpm dev:server   # the API on port 3000
+createdb slate
+DATABASE_URL=postgres://localhost/slate pnpm dev:server   # the API on port 3000
 pnpm dev:web                                             # the web app on port 5173
 ```
 
@@ -93,7 +93,7 @@ Checks:
 ```sh
 pnpm typecheck
 pnpm lint
-TEST_DATABASE_URL=postgres://localhost/docs_test pnpm test
+TEST_DATABASE_URL=postgres://localhost/slate_test pnpm test
 pnpm build
 ```
 

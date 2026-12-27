@@ -121,7 +121,7 @@ async function main() {
   })
 
   const server = serve({ fetch: app.fetch, port: config.port, hostname: '0.0.0.0' }, (info) => {
-    console.log(`dektiv-docs listening on ${info.port}, public address ${config.baseUrl}`)
+    console.log(`slate listening on ${info.port}, public address ${config.baseUrl}`)
   }) as Server
   attachCollab(server, ctx)
 

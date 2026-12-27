@@ -18,7 +18,7 @@ export function Trash() {
   const [items, setItems] = useState<TrashItem[] | null>(null)
   const load = () => get<TrashItem[]>('/trash').then(setItems)
   useEffect(() => {
-    document.title = 'Trash · Dektiv Docs'
+    document.title = 'Trash · Slate'
     load()
   }, [tree])
   return (

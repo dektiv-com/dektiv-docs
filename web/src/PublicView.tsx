@@ -119,7 +119,7 @@ export function PublicView({ publicId, pageId }: { publicId: string; pageId?: st
             {page.icon ?? ''} {pageTitle(page)}
           </span>
         </div>
-        <span className="muted small">Shared with Dektiv Docs, read only</span>
+        <span className="muted small">Shared with Slate, read only</span>
       </header>
       <div className={menu ? 'public-columns' : undefined}>
         {menu && <PublicMenu tree={page.tree!} current={page.id} link={link} />}

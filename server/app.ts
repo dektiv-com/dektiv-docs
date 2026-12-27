@@ -114,9 +114,21 @@ export function createApp(ctx: Ctx) {
       `select id, title, icon, kind from pages where parent_id = $1 and deleted_at is null and not is_row order by position, created_at`,
       [page.id],
     )
+    // Every page under the shared root that a visitor may open, so the public view can show them as a menu.
+    const tree = await db.query(
+      `with recursive t as (
+         select id, parent_id, title, icon, kind, position, created_at from pages where id = $1
+         union all
+         select p.id, p.parent_id, p.title, p.icon, p.kind, p.position, p.created_at from pages p join t on p.parent_id = t.id
+         where p.deleted_at is null and not p.is_row and p.private_to is null
+       )
+       select id, parent_id as "parentId", title, icon, kind from t order by position, created_at`,
+      [rootId],
+    )
     const base = {
       id: page.id,
       rootId,
+      tree: tree.rows.map((r) => (r.id === rootId ? { ...r, parentId: null } : r)),
       kind: page.kind,
       isRow: page.is_row,
       parentId: page.id === rootId ? null : page.parent_id,

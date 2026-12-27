@@ -7,6 +7,8 @@ export interface Config {
   maxUploadBytes: number
   // Where a comment that mentions @Claude is sent. Null turns the mention off.
   claude: { fireUrl: string; token: string } | null
+  // The id of a public link that is this install's front page for visitors who are not signed in. Null for none.
+  publicHome: string | null
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
@@ -24,5 +26,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     production: env.NODE_ENV === 'production',
     maxUploadBytes: Number(env.MAX_UPLOAD_MB || 25) * 1024 * 1024,
     claude: fireUrl && token ? { fireUrl, token } : null,
+    publicHome: /^[0-9a-f]{16,}$/.test(env.PUBLIC_HOME?.trim() ?? '') ? env.PUBLIC_HOME!.trim() : null,
   }
 }

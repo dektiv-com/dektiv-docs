@@ -67,6 +67,7 @@ The founder asked for these on 27 December 2026: a new name, "Slate", with no "D
 41. MCP tools take a `workspace` argument, by id or name, and there is a `list_workspaces` tool. Without the argument, search and listing cover every workspace the member is in, and a new top-level page needs one named when there is a choice. The server does not tie a token to one workspace. Reason: one connection per person is simpler to set up than one per workspace, and an app told which workspace to use can pass it on each call. A token limited to one workspace is the next step if an app must be held to one.
 42. Only an empty workspace can be deleted, and pages in its trash count. Reason: deleting a workspace should never be the step that loses pages.
 43. A member sees the owners and the people who share a workspace with them, not everyone in the install. Reason: the list of who is in a workspace someone cannot open is not theirs to see.
+44. A click on a link in a page's text opens it, also while the page can be edited. A link to a page of this install opens in place, and anything else opens in a new tab. Ctrl or Cmd click always opens a new tab. Only web, email and phone addresses are opened. To change a link, select its text and use the link button. Reason: the editor only placed the cursor, so a link did nothing when clicked, and people expect a link to open.
 
 ## Not built
 

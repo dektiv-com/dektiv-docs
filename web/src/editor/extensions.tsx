@@ -3,7 +3,7 @@ import { Extension, type AnyExtension, type Editor, type Range } from '@tiptap/c
 import CodeBlockLowlight from '@tiptap/extension-code-block-lowlight'
 import Image from '@tiptap/extension-image'
 import { Placeholder } from '@tiptap/extensions'
-import { PluginKey } from '@tiptap/pm/state'
+import { Plugin, PluginKey, TextSelection } from '@tiptap/pm/state'
 import { NodeViewContent, NodeViewWrapper, ReactNodeViewRenderer, type NodeViewProps } from '@tiptap/react'
 import Suggestion from '@tiptap/suggestion'
 import { common, createLowlight } from 'lowlight'
@@ -18,6 +18,7 @@ import {
   schemaExtensions,
   TocBlock,
 } from '../../../shared/extensions.ts'
+import { linkTarget } from '../../../shared/links.ts'
 import { post, upload } from '../api.ts'
 import { DatabaseView } from '../database/Database.tsx'
 import { getState, navigate, pageIcon, pageTitle, useStore } from '../store.ts'
@@ -493,6 +494,49 @@ function suggest(name: string, char: string, bridge: SuggestBridge, items: (quer
   })
 }
 
+// Opens a link in the text when it is clicked. The editor itself only places the cursor, and a click on a link
+// did nothing. A page of this app opens in place, anything else in a new tab. Ctrl or Cmd click always opens a new tab.
+function openLinks(env: EditorEnv) {
+  return Extension.create({
+    name: 'openLinks',
+    addProseMirrorPlugins() {
+      return [
+        new Plugin({
+          key: new PluginKey('openLinks'),
+          props: {
+            handleDOMEvents: {
+              click(view, event) {
+                if (event.button !== 0 || event.defaultPrevented) return false
+                const a = (event.target as HTMLElement | null)?.closest?.('a')
+                if (!a || !view.dom.contains(a)) return false
+                // Only links written in the text. Blocks such as a page link or a file open themselves.
+                let href: string | null = null
+                try {
+                  const marks = view.state.doc.nodeAt(view.posAtDOM(a, 0))?.marks ?? []
+                  href = marks.find((m) => m.type.name === 'link')?.attrs.href ?? null
+                } catch {
+                  return false
+                }
+                if (href === null) return false
+                // A drag over a link selects its text and should not open it. Ctrl click selects the whole
+                // block in the editor, which is not a text selection, so it still opens.
+                const sel = view.state.selection
+                if (view.editable && sel instanceof TextSelection && !sel.empty) return false
+                event.preventDefault()
+                const target = linkTarget(href, location.origin, env.share)
+                if (!target) return true
+                if (target.kind === 'inside' && !(event.metaKey || event.ctrlKey || event.shiftKey)) navigate(target.path)
+                else window.open(target.kind === 'inside' ? target.path : target.url, '_blank', 'noopener,noreferrer')
+                return true
+              },
+            },
+          },
+        }),
+      ]
+    },
+  })
+}
+
 export function buildExtensions(opts: {
   env: EditorEnv
   collaboration: boolean
@@ -528,6 +572,7 @@ export function buildExtensions(opts: {
     },
   })
   list.push(
+    openLinks(opts.env),
     Placeholder.configure({
       placeholder: ({ node }) =>
         node.type.name === 'heading' ? `Heading ${node.attrs.level}` : node.type.name === 'paragraph' ? (opts.placeholder ?? '') : '',

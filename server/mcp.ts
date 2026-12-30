@@ -9,6 +9,7 @@ import * as auth from './auth.ts'
 import * as comments from './comments.ts'
 import type { Ctx, User } from './context.ts'
 import { docToMarkdown, markdownToDoc } from './content.ts'
+import { topLevelCounts } from './access.ts'
 import * as databases from './databases.ts'
 import { HttpError } from './errors.ts'
 import * as pages from './pages.ts'
@@ -172,13 +173,7 @@ export function mcpRoutes(ctx: Ctx) {
       {},
       async () => {
         const all = await workspaces.listWorkspaces(db, user)
-        const counts = await db.query(
-          `select workspace_id, count(*) as n from pages
-           where workspace_id = any($1) and parent_id is null and deleted_at is null and (private_to is null or private_to = $2)
-           group by workspace_id`,
-          [all.map((w) => w.id), user.id],
-        )
-        const n = new Map(counts.rows.map((r) => [r.workspace_id as string, r.n as number]))
+        const n = await topLevelCounts(db, user)
         return all.map((w) => ({ id: w.id, name: w.name, icon: w.icon, top_level_pages: n.get(w.id) ?? 0 }))
       },
     )
@@ -670,7 +665,7 @@ export function mcpRoutes(ctx: Ctx) {
       { database_id: ID, view: z.string().describe('The view name or id.'), ...viewShape },
       { write: true },
       async ({ database_id, view, name, type, ...rest }) => {
-        const views = await databases.listViews(db, database_id)
+        const views = await databases.listViews(db, user, database_id)
         const v = views.find((x) => x.id === view || x.name.toLowerCase() === view.toLowerCase())
         if (!v) throw new HttpError(404, `That view does not exist. Views: ${views.map((x) => x.name).join(', ')}.`)
         await databases.updateView(ctx, user, v.id, { name, type, config: await viewConfig(database_id, rest, v.config) })
@@ -684,7 +679,7 @@ export function mcpRoutes(ctx: Ctx) {
       { database_id: ID, view: z.string().describe('The view name or id.') },
       { write: true, destructive: true },
       async ({ database_id, view }) => {
-        const views = await databases.listViews(db, database_id)
+        const views = await databases.listViews(db, user, database_id)
         const v = views.find((x) => x.id === view || x.name.toLowerCase() === view.toLowerCase())
         if (!v) throw new HttpError(404, 'That view does not exist.')
         await databases.deleteView(ctx, user, v.id)

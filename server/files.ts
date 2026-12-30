@@ -1,7 +1,7 @@
 import type { Ctx, User } from './context.ts'
 import { badRequest, notFound } from './errors.ts'
 import { newId } from './ids.ts'
-import { ancestors, loadPage } from './pages.ts'
+import { loadPage, maySee, visitorFor } from './access.ts'
 
 // Only these are shown in the browser. Everything else downloads, so an uploaded file cannot run as a page.
 const INLINE = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'image/avif'])
@@ -30,19 +30,18 @@ export async function saveFile(
   return { id, name, size: input.data.length, url: `/api/files/${id}` }
 }
 
+// A file is shown to whoever may see the page it sits on: a member of its workspace, or anyone who holds a
+// shared link that covers the page, signed in or not. A file on no page is for signed-in people only.
 export async function readFile(ctx: Ctx, user: User | null, id: string, share?: string) {
+  const gone = () => notFound('That file does not exist.')
   const r = await ctx.db.query('select id, page_id, name, mime, size, data from files where id = $1', [id])
   const f = r.rows[0]
-  if (!f) throw notFound('That file does not exist.')
-  if (!user) {
-    // Without a session, the file must sit on a page inside the shared link's tree.
-    if (!share || !f.page_id) throw notFound('That file does not exist.')
-    const root = await ctx.db.query('select id from pages where public_id = $1 and deleted_at is null', [share])
-    const up = await ancestors(ctx.db, f.page_id)
-    if (!root.rows[0] || (f.page_id !== root.rows[0].id && !up.some((a) => a.id === root.rows[0].id)))
-      throw notFound('That file does not exist.')
-  } else if (f.page_id) {
-    await loadPage(ctx.db, user, f.page_id)
+  if (!f) throw gone()
+  const asMember = !!user && (!f.page_id || (await maySee(ctx.db, user, f.page_id)))
+  if (!asMember) {
+    if (!share || !f.page_id) throw gone()
+    const visitor = await visitorFor(ctx.db, share).catch(() => null)
+    if (!visitor || !(await maySee(ctx.db, visitor, f.page_id))) throw gone()
   }
   return { name: f.name as string, mime: f.mime as string, data: f.data as Buffer, inline: INLINE.has(f.mime) }
 }

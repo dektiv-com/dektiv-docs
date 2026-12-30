@@ -4,7 +4,7 @@ import { badRequest, forbidden, notFound } from './errors.ts'
 import { newId } from './ids.ts'
 import { loadPage } from './pages.ts'
 
-export async function listComments(ctx: Ctx, user: User | null, pageId: string) {
+export async function listComments(ctx: Ctx, user: User, pageId: string) {
   await loadPage(ctx.db, user, pageId)
   const r = await ctx.db.query(
     `select c.id, c.thread_id, c.quote, c.body, c.created_by, u.name as author, u.color as author_color,

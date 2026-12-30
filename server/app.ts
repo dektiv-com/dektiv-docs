@@ -6,6 +6,7 @@ import * as auth from './auth.ts'
 import * as comments from './comments.ts'
 import type { Ctx, User } from './context.ts'
 import { docToMarkdown, markdownToDoc } from './content.ts'
+import { visitorTree } from './access.ts'
 import * as databases from './databases.ts'
 import { HttpError, badRequest } from './errors.ts'
 import { readFile, saveFile } from './files.ts'
@@ -117,26 +118,16 @@ export function createApp(ctx: Ctx) {
 
   // Shared links: read only, no session.
   api.get('/public/:publicId/:pageId?', async (c) => {
-    const { page, rootId } = await pages.loadPublicPage(ctx, c.req.param('publicId'), c.req.param('pageId'))
+    const { page, rootId, visitor } = await pages.loadPublicPage(ctx, c.req.param('publicId'), c.req.param('pageId'))
     const children = await db.query(
-      `select id, title, icon, kind from pages where parent_id = $1 and deleted_at is null and not is_row order by position, created_at`,
+      `select id, title, icon, kind from pages where parent_id = $1 and deleted_at is null and not is_row and private_to is null
+       order by position, created_at`,
       [page.id],
-    )
-    // Every page under the shared root that a visitor may open, so the public view can show them as a menu.
-    const tree = await db.query(
-      `with recursive t as (
-         select id, parent_id, title, icon, kind, position, created_at from pages where id = $1
-         union all
-         select p.id, p.parent_id, p.title, p.icon, p.kind, p.position, p.created_at from pages p join t on p.parent_id = t.id
-         where p.deleted_at is null and not p.is_row and p.private_to is null
-       )
-       select id, parent_id as "parentId", title, icon, kind from t order by position, created_at`,
-      [rootId],
     )
     const base = {
       id: page.id,
       rootId,
-      tree: tree.rows.map((r) => (r.id === rootId ? { ...r, parentId: null } : r)),
+      tree: await visitorTree(db, visitor),
       kind: page.kind,
       isRow: page.is_row,
       parentId: page.id === rootId ? null : page.parent_id,
@@ -148,14 +139,14 @@ export function createApp(ctx: Ctx) {
       updatedAt: page.updated_at,
       children: children.rows,
     }
-    if (page.kind === 'database') return c.json({ ...base, database: await databases.getDatabase(ctx, null, page.id) })
+    if (page.kind === 'database') return c.json({ ...base, database: await databases.getDatabase(ctx, visitor, page.id) })
     let parentDatabase = null
-    if (page.is_row && page.parent_id) parentDatabase = await databases.getDatabase(ctx, null, page.parent_id)
+    if (page.is_row && page.parent_id) parentDatabase = await databases.getDatabase(ctx, visitor, page.parent_id)
     return c.json({ ...base, content: await ctx.collab.getContent(page.id), parentDatabase })
   })
   api.get('/public-database/:publicId/:databaseId', async (c) => {
-    await pages.loadPublicPage(ctx, c.req.param('publicId'), c.req.param('databaseId'))
-    return c.json(await databases.getDatabase(ctx, null, c.req.param('databaseId')))
+    const { visitor } = await pages.loadPublicPage(ctx, c.req.param('publicId'), c.req.param('databaseId'))
+    return c.json(await databases.getDatabase(ctx, visitor, c.req.param('databaseId')))
   })
 
   api.get('/files/:id', async (c) => {

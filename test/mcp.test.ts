@@ -192,4 +192,62 @@ describe('MCP tools', () => {
     await call('resolve_comment', { comment_id: c.id })
     expect((await call('list_comments', { page_id: made.created[0].id }))[0].resolved).toBe(true)
   })
+
+  // What the browser editor stores: a comment's anchor, colours and alignment, none of which Markdown carries.
+  const text = (t: string, ...marks: any[]) => ({ type: 'text', text: t, ...(marks.length ? { marks } : {}) })
+  const marksOf = (node: any, out: any[] = []): any[] => {
+    for (const m of node.marks ?? []) out.push({ on: node.text, ...m })
+    for (const c of node.content ?? []) marksOf(c, out)
+    return out
+  }
+
+  it('keeps a comment anchored, colours and alignment when a tool edits another part of the page', async () => {
+    const { token } = await ada.post('/api/tokens', { name: 'partial edits' })
+    const { call } = await connect(token)
+    const page = await call('create_page', { title: 'Launch plan', markdown: 'Placeholder.' })
+    const thread = (await ada.post(`/api/pages/${page.id}/comments`, { body: 'Is March firm?', quote: 'planned for March' })).id
+    const comment = { type: 'comment', attrs: { threadId: thread } }
+    const red = { type: 'textStyle', attrs: { color: '#b91c1c' } }
+    const yellow = { type: 'highlight', attrs: { color: '#fde68a' } }
+    await h.ctx.collab.setContent(
+      page.id,
+      {
+        type: 'doc',
+        content: [
+          { type: 'paragraph', content: [text('The launch is '), text('planned for March', comment), text('.')] },
+          { type: 'paragraph', content: [text('Budget is '), text('over', red), text(' and '), text('needs a look', yellow), text('.')] },
+          { type: 'paragraph', attrs: { textAlign: 'center' }, content: [text('Centred line')] },
+          { type: 'paragraph', content: [text('Notes go here.')] },
+        ],
+      },
+      null,
+    )
+    const stored = async () => (await ada.get(`/api/pages/${page.id}/content`)).content
+    const before = await stored()
+
+    await call('update_page', { page_id: page.id, append_markdown: 'Added by a tool.' })
+    let after = await stored()
+    expect(marksOf(after)).toContainEqual({ on: 'planned for March', ...comment })
+    expect(after.content.slice(0, 4)).toEqual(before.content)
+    expect(after.content[4].content[0].text).toBe('Added by a tool.')
+
+    await call('update_page', { page_id: page.id, edits: [{ old_text: 'Notes go here.', new_text: 'Notes go **here**.' }] })
+    after = await stored()
+    expect(after.content.slice(0, 3)).toEqual(before.content.slice(0, 3))
+    expect(marksOf(after)).toEqual(
+      expect.arrayContaining([
+        { on: 'planned for March', ...comment },
+        { on: 'over', ...red },
+        { on: 'needs a look', ...yellow },
+        { on: 'here', type: 'bold' },
+      ]),
+    )
+    expect(after.content[2].attrs.textAlign).toBe('center')
+
+    // Replacing the whole page is the one call that still drops them.
+    await call('update_page', { page_id: page.id, markdown: (await call('get_page', { page_id: page.id })).markdown })
+    after = await stored()
+    expect(marksOf(after).filter((m) => m.type === 'comment' || m.type === 'textStyle' || m.attrs?.color)).toEqual([])
+    expect(after.content[2].attrs?.textAlign ?? null).toBeNull()
+  })
 })

@@ -6,7 +6,7 @@ import type { Queryable } from './db.ts'
 import { tx } from './db.ts'
 import { badRequest, forbidden, notFound } from './errors.ts'
 import { newId } from './ids.ts'
-import { docToText, EMPTY_DOC, schema } from './content.ts'
+import { changeContent, docToText, EMPTY_DOC, schema, type ContentChange } from './content.ts'
 import { ancestors, canEdit as mayEdit, loadPage, placeUnder, visible, visitorFor } from './access.ts'
 import { assertAccess, workspaceFor } from './workspaces.ts'
 
@@ -63,6 +63,14 @@ export async function listTree(ctx: Ctx, user: User, workspaceId?: string | null
 
 export async function canEdit(ctx: Ctx, user: User, id: string): Promise<boolean> {
   return mayEdit(ctx.db, user, id)
+}
+
+// Changes a page's content the way a tool asks: all of it, an addition at the end, or exact pieces.
+export async function changePageContent(ctx: Ctx, user: User, id: string, change: ContentChange) {
+  const p = await loadPage(ctx.db, user, id)
+  if (p.kind === 'database')
+    throw badRequest('A database has no Markdown content. Change it with update_database, create_rows and update_rows.')
+  await ctx.collab.setContent(id, changeContent(await ctx.collab.getContent(id), change), user)
 }
 
 export async function getPage(ctx: Ctx, user: User, id: string) {

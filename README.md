@@ -54,6 +54,19 @@ There are 22 tools. They list workspaces; search, list, read, create, update, mo
 
 `search`, `list_pages`, `create_page`, `create_database`, `move_page` and `list_members` take a `workspace`, by id or name. Without it, `search` and `list_pages` cover every workspace the member is in, and a new top-level page needs one named when the member is in more than one. To keep an AI app to one workspace, tell it the name and it passes it on each call. The server does not hold an app to one workspace: the app can reach whatever its member can.
 
+### What Markdown does not carry
+
+Markdown has a form for every block and for most formatting, so a page read through MCP and written back keeps its headings, lists, to-do lists, quotes, code, tables, pictures, callouts, columns, toggles, mentions and the database, sub page, file, embed and table of contents blocks. It has no form for these:
+
+- the highlight that ties a comment thread to the text it is about
+- text colour
+- the colour of a highlight (the highlight itself is kept)
+- the alignment of a paragraph or heading
+- the size a picture was dragged to
+- table column widths
+
+`update_page` with `edits` or `append_markdown` keeps all of them. The server changes only the blocks the edit touches, and inside a changed paragraph only the words that were replaced lose their comment or colour. `update_page` with `markdown` rebuilds the whole page from the Markdown it is given and drops them, and so do Markdown export and import. The comments themselves are never deleted: a thread whose highlight is gone still shows in the comments panel with the words it quoted.
+
 Sign-in for apps follows OAuth 2.1 with dynamic client registration and PKCE. For tools that cannot open a browser, make an API token under Settings, Connect AI apps, and send it as a bearer token.
 
 ## Ask Claude in a comment

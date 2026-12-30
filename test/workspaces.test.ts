@@ -6,7 +6,7 @@ import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { OLD_SESSION_COOKIE, SESSION_COOKIE } from '../server/auth.ts'
 import { createPool, migrate } from '../server/db.ts'
-import { canEdit } from '../server/pages.ts'
+import { editAccess } from '../server/access.ts'
 import { BASE, Client, harness, member, owner, type Harness } from './helpers.ts'
 
 let h: Harness
@@ -93,8 +93,8 @@ describe('workspaces', () => {
     // Live editing asks the same question before it opens a page.
     const benUser = (await ben.get('/api/auth/state')).user
     const adaUser = (await ada.get('/api/auth/state')).user
-    expect(await canEdit(h.ctx, benUser, page)).toBe(false)
-    expect(await canEdit(h.ctx, adaUser, page)).toBe(true)
+    expect(await editAccess(h.ctx.db, benUser, page)).toBe('none')
+    expect(await editAccess(h.ctx.db, adaUser, page)).toBe('edit')
 
     // Once Ben is added, he sees it. Once removed, it is gone again.
     await ada.put(`/api/workspaces/${second}/members/${benUser.id}`, { on: true })

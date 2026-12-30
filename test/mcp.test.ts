@@ -2,6 +2,8 @@ import { createHash } from 'node:crypto'
 import { Client as McpClient } from '@modelcontextprotocol/sdk/client/index.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { editAccess } from '../server/access.ts'
+import type { User } from '../server/context.ts'
 import { BASE, Client, harness, owner, type Harness } from './helpers.ts'
 
 let h: Harness
@@ -249,5 +251,62 @@ describe('MCP tools', () => {
     after = await stored()
     expect(marksOf(after).filter((m) => m.type === 'comment' || m.type === 'textStyle' || m.attrs?.color)).toEqual([])
     expect(after.content[2].attrs?.textAlign ?? null).toBeNull()
+  })
+
+  it('refuses to change a locked page through MCP and through the API until it is unlocked', async () => {
+    const { token } = await ada.post('/api/tokens', { name: 'locks' })
+    const { call } = await connect(token)
+    const page = await call('create_page', { title: 'Signed terms', markdown: 'Agreed on a day.' })
+    // An edit before the lock, so the page has a version in its history to restore.
+    await call('update_page', { page_id: page.id, edits: [{ old_text: 'a day', new_text: 'Monday' }] })
+    await ada.patch(`/api/pages/${page.id}`, { locked: true })
+    const locked = await call('get_page', { page_id: page.id })
+    expect(locked.locked).toBe(true)
+    const adaUser = (await h.ctx.db.query(`select id from users where email = 'ada@example.com'`)).rows[0].id
+    const viewer = { id: adaUser, workspaces: [locked.workspace_id] } as User
+
+    for (const change of [
+      { markdown: 'Rewritten.' },
+      { append_markdown: 'One more line.' },
+      { edits: [{ old_text: 'Monday', new_text: 'Tuesday' }] },
+      { title: 'Unsigned terms' },
+      { icon: '📝' },
+      // The lock is checked before anything is written, so the title does not change either.
+      { title: 'Half done', append_markdown: 'One more line.' },
+    ])
+      await expect(call('update_page', { page_id: page.id, ...change })).rejects.toThrow(/locked/)
+
+    for (const body of [{ title: 'Unsigned terms' }, { icon: '📝' }, { cover: 'blue' }])
+      expect((await ada.raw('PATCH', `/api/pages/${page.id}`, body)).status).toBe(423)
+    const versions = await ada.get(`/api/pages/${page.id}/versions`)
+    expect(versions.length).toBeGreaterThan(0)
+    expect((await ada.raw('POST', `/api/pages/${page.id}/versions/${versions[0].id}/restore`)).status).toBe(423)
+    // The live editor may watch a locked page but not write to it.
+    expect(await editAccess(h.ctx.db, viewer, page.id)).toBe('read')
+
+    const read = await call('get_page', { page_id: page.id })
+    expect(read).toMatchObject({ title: 'Signed terms', icon: null, markdown: 'Agreed on Monday.' })
+
+    // Comments, and the settings that are not the page's words, still work.
+    await call('add_comment', { page_id: page.id, body: 'Seen.' })
+    await ada.patch(`/api/pages/${page.id}`, { fullWidth: true })
+
+    // Unlocking is allowed, and the same call may change the title.
+    await ada.patch(`/api/pages/${page.id}`, { locked: false, title: 'Draft terms' })
+    expect(await editAccess(h.ctx.db, viewer, page.id)).toBe('edit')
+    await call('update_page', { page_id: page.id, edits: [{ old_text: 'Monday', new_text: 'Tuesday' }] })
+    expect(await call('get_page', { page_id: page.id })).toMatchObject({ title: 'Draft terms', markdown: 'Agreed on Tuesday.' })
+  })
+
+  it('refuses to change the values of a locked database row', async () => {
+    const { token } = await ada.post('/api/tokens', { name: 'locked rows' })
+    const { call } = await connect(token)
+    const db = await call('create_database', { title: 'Decisions', properties: [{ name: 'Owner', type: 'text' }] })
+    const made = await call('create_rows', { database_id: db.id, rows: [{ title: 'Pricing', properties: { Owner: 'Ada' } }] })
+    const row = made.created[0].id
+    await ada.patch(`/api/pages/${row}`, { locked: true })
+    await expect(call('update_rows', { rows: [{ row_id: row, properties: { Owner: 'Ben' } }] })).rejects.toThrow(/locked/)
+    expect((await ada.raw('PATCH', `/api/rows/${row}`, { props: {}, title: 'Prices' })).status).toBe(423)
+    expect((await call('get_page', { page_id: row })).properties.Owner).toBe('Ada')
   })
 })

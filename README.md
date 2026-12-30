@@ -17,7 +17,7 @@ Pages
 
 - Pages nest inside pages. The sidebar shows the tree, with drag and drop to move and reorder.
 - In each workspace, a Shared section everyone in the workspace can see and edit, and a Private section for each member.
-- Icons, cover pictures, full-width pages, locked pages, favourites, templates, duplicate, trash and restore.
+- Icons, cover pictures, full-width pages, locked pages, favourites, templates, duplicate, trash and restore. A locked page keeps its title, icon, cover and content until someone unlocks it, in the browser and for AI apps alike.
 - Several people can edit a page at once and see each other's cursors. Edits made offline are sent when the connection returns.
 
 Editor
@@ -66,6 +66,8 @@ Markdown has a form for every block and for most formatting, so a page read thro
 - table column widths
 
 `update_page` with `edits` or `append_markdown` keeps all of them. The server changes only the blocks the edit touches, and inside a changed paragraph only the words that were replaced lose their comment or colour. `update_page` with `markdown` rebuilds the whole page from the Markdown it is given and drops them, and so do Markdown export and import. The comments themselves are never deleted: a thread whose highlight is gone still shows in the comments panel with the words it quoted.
+
+An app cannot change a locked page. `get_page` shows `locked: true`, and `update_page` and `update_rows` are refused until a person unlocks the page in the browser.
 
 Sign-in for apps follows OAuth 2.1 with dynamic client registration and PKCE. For tools that cannot open a browser, make an API token under Settings, Connect AI apps, and send it as a bearer token.
 

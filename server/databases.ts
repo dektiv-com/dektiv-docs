@@ -25,7 +25,7 @@ import type { Queryable } from './db.ts'
 import { badRequest, notFound } from './errors.ts'
 import { newId } from './ids.ts'
 import { loadPage, maySee, peopleFor, type Viewer } from './access.ts'
-import { createPage, trashPage } from './pages.ts'
+import { assertUnlocked, createPage, trashPage } from './pages.ts'
 
 const shortId = () => newId().slice(0, 8)
 
@@ -580,6 +580,7 @@ export async function createRow(ctx: Ctx, user: User, databaseId: string, input:
 export async function updateRow(ctx: Ctx, user: User, rowId: string, input: RowInput) {
   const page = await loadPage(ctx.db, user, rowId)
   if (!page.is_row || !page.parent_id) throw badRequest('That page is not a database row.')
+  assertUnlocked(page)
   const d = await loadDatabase(ctx.db, user, page.parent_id)
   const { set, unset, title } = await normalizeProps(ctx, user, d, input.props ?? {})
   const props = { ...page.props, ...set }

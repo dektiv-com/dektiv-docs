@@ -10,7 +10,7 @@ import { Collab } from './collab.ts'
 import { loadConfig, type Config } from './config.ts'
 import { Hub, type Ctx } from './context.ts'
 import { createPool, migrate, type Db } from './db.ts'
-import { canEdit } from './pages.ts'
+import { editAccess } from './access.ts'
 
 const TYPES: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
@@ -41,7 +41,7 @@ const CSP = [
 export function createContext(config: Config, db: Db): Ctx {
   const hub = new Hub()
   const ctx = { config, db, hub } as Ctx
-  ctx.collab = new Collab(db, hub, (user, pageId) => canEdit(ctx, user, pageId))
+  ctx.collab = new Collab(db, hub, (user, pageId) => editAccess(db, user, pageId))
   return ctx
 }
 

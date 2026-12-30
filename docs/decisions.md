@@ -76,12 +76,15 @@ The founder asked for these on 27 December 2026: a new name, "Slate", with no "D
 50. A token records the server it was given for, the token endpoint refuses a `resource` that is not this server, and the MCP endpoint accepts only tokens given for it. A token from before this was recorded still counts. Reason: the MCP authorization rules say a server must check that a token was issued for it.
 51. Registering, asking for tokens and revoking are limited per address (20 an hour, 60 a minute, 60 a minute). An app must name itself to refresh or revoke, and can revoke only its own tokens. A return address may not carry a name and password, and a loopback address may differ from the registered one in its port only. The 401 answer names the scopes to ask for. Reason: Best CV's and Silent Coach's servers already had these rules and this one did not.
 
-## Edits by tools
+## Edits by tools and locked pages
 
 Asked for on 30 December 2026 after a review of the code (issue 11). How each was done is Claude Code's decision.
 
 52. When a tool changes part of a page (`update_page` with `edits` or `append_markdown`), the server keeps every block the change does not touch exactly as it is stored. It parses the page's Markdown before and after the change, and whatever is the same in both is taken from the stored page, not from the Markdown. Inside a changed paragraph the same rule runs letter by letter and mark by mark. Reason: decision 27 was wrong about "loses nothing". Markdown has no form for a comment's highlight, text colour, highlight colour, alignment, picture sizes or column widths, so every small edit by a tool stripped them from the whole page. Giving each of them a Markdown form was the other way. It was not taken because it would fill the Markdown a model reads with markup it has to copy back without a slip, and one slip would lose a comment's anchor.
 53. Replacing a whole page with new Markdown (`update_page` with `markdown`) still drops what Markdown cannot carry, and the tool's description says so. Reason: with all the text new there is nothing to line the old marks up with, and a guess could tie a comment to the wrong words.
+54. A locked page is locked on the server. Its title, icon, cover, content and, for a database row, its property values cannot be changed through the web app, the API, the live editing connection or MCP, and a version cannot be restored over it. The answer is HTTP 423 with a sentence that says to unlock the page. Reason: only the browser checked the lock, so a tool or a direct call could change a page someone had locked.
+55. Unlocking is a page setting any member who sees the page can change in the browser or with the API, and one call may unlock a page and change it. There is no MCP tool that unlocks. Reason: a lock is a person saying "leave this as it is", and a tool that could lift it would make the lock mean nothing for tools. The API has to allow unlocking, because the web app uses it.
+56. A lock does not stop comments, moving the page, the trash, sharing, favourites, full width or the template setting. Locking a database page protects its title, icon and cover. Its rows and properties can still change, and a row is locked on its own. Reason: this is what the web app already did, and a lock is about the words on a page, not where the page sits.
 
 ## Not built
 

@@ -270,7 +270,9 @@ export function PageView({ id, peek, onClose }: { id: string; peek?: boolean; on
         <div className={`page-body ${page.fullWidth || page.kind === 'database' ? 'full' : ''}`}>
           <div className="page-head">
             <div className={`page-head-tools ${page.icon ? 'has-icon' : ''}`}>
-              {page.icon ? (
+              {page.icon && !editable ? (
+                <span className="page-icon">{page.icon}</span>
+              ) : page.icon ? (
                 <PopoverButton label={page.icon} className="page-icon" title="Change icon" width={320}>
                   {(close) => <EmojiPicker onPick={(icon) => (save({ icon }), close())} onRemove={() => (save({ icon: null }), close())} />}
                 </PopoverButton>

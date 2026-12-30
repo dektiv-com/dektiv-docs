@@ -18,7 +18,7 @@ afterAll(() => h.close())
 
 // Each caller gets its own address, so the limits of one test do not reach the next.
 let caller = 0
-const from = () => ({ 'X-Forwarded-For': `203.0.113.${++caller}` })
+const from = () => ({ 'X-Real-IP': `203.0.113.${++caller}` })
 const anyone = () => new Client(h.app)
 
 const register = async (redirect_uris = [CB], headers = from()) => {

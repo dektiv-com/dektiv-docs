@@ -1,9 +1,12 @@
 // HTTP routes. Each one checks who is asking, calls a function in the modules beside this file, and returns JSON.
+import { isIP } from 'node:net'
+import { getConnInfo } from '@hono/node-server/conninfo'
 import { Hono, type Context } from 'hono'
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie'
 import { streamSSE } from 'hono/streaming'
 import * as auth from './auth.ts'
 import * as comments from './comments.ts'
+import type { Config } from './config.ts'
 import type { Ctx, User } from './context.ts'
 import { docToMarkdown, markdownToDoc } from './content.ts'
 import { visitorTree } from './access.ts'
@@ -22,8 +25,18 @@ export type Env = { Variables: { user: User; sessionToken: string | undefined } 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const body = async (c: Context): Promise<any> => c.req.json().catch(() => ({}))
 
-export function clientIp(c: Context): string {
-  return c.req.header('x-forwarded-for')?.split(',')[0].trim() || 'local'
+// The caller's address, for rate limits only. A caller can send any header, so one is read only when the install
+// names the header its proxy sets (CLIENT_IP_HEADER), and only when it holds one IP address. Otherwise it is the
+// address of the connection.
+export function clientIp(c: Context, config: Pick<Config, 'clientIpHeader'>): string {
+  const named = config.clientIpHeader ? c.req.header(config.clientIpHeader)?.trim() : undefined
+  if (named && isIP(named) !== 0) return named
+  try {
+    return getConnInfo(c).remote.address ?? 'local'
+  } catch {
+    // A request made in a test has no connection.
+    return 'local'
+  }
 }
 
 export function createApp(ctx: Ctx) {
@@ -91,7 +104,7 @@ export function createApp(ctx: Ctx) {
     return c.json({ user })
   })
   api.post('/auth/sign-in', async (c) => {
-    const user = await auth.signIn(db, await body(c), clientIp(c))
+    const user = await auth.signIn(db, await body(c), clientIp(c, config))
     setSession(c, await auth.createSession(db, user.id))
     return c.json({ user })
   })

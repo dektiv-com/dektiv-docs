@@ -1,4 +1,4 @@
-import { randomBytes, scrypt, timingSafeEqual } from 'node:crypto'
+import { randomBytes, scrypt, timingSafeEqual, type ScryptOptions } from 'node:crypto'
 import { promisify } from 'node:util'
 import type { Db } from './db.ts'
 import type { User } from './context.ts'
@@ -6,7 +6,7 @@ import { badRequest, forbidden, HttpError } from './errors.ts'
 import { newId, newToken, sha256 } from './ids.ts'
 import { insertWorkspace } from './workspaces.ts'
 
-const scryptAsync = promisify(scrypt) as (pw: string, salt: Buffer, len: number) => Promise<Buffer>
+const scryptAsync = promisify(scrypt) as (pw: string, salt: Buffer, len: number, options?: ScryptOptions) => Promise<Buffer>
 
 export const SESSION_COOKIE = 'slate_session'
 // The cookie's name before the app was called Slate. Still read, so nobody is signed out by the rename.
@@ -18,18 +18,58 @@ const COLORS = ['#4f7cff', '#e0603c', '#2e9e6b', '#b254d6', '#d49a1c', '#d6457f'
 // Reads the session token from whichever cookie holds it.
 export const sessionCookie = (get: (name: string) => string | undefined) => get(SESSION_COOKIE) ?? get(OLD_SESSION_COOKIE)
 
-export async function hashPassword(password: string): Promise<string> {
+// The scrypt cost of a new password hash: N=2^15, r=8, p=3, which OWASP lists as equal to its scrypt minimum.
+// One hash takes about 32 MB of memory. Tests pass a smaller cost.
+export interface ScryptCost {
+  N: number
+  r: number
+  p: number
+}
+export const PASSWORD_COST: ScryptCost = { N: 2 ** 15, r: 8, p: 3 }
+// Node's own default cost, which hashes made before decision 58 used without writing it down.
+const OLD_COST: ScryptCost = { N: 2 ** 14, r: 8, p: 1 }
+const maxmem = ({ N, r }: ScryptCost) => 128 * N * r * 2
+
+// A new hash names its cost: scrypt$N=32768,r=8,p=3$<salt>$<key>, salt and key in base64.
+export async function hashPassword(password: string, cost: ScryptCost = PASSWORD_COST): Promise<string> {
   const salt = randomBytes(16)
-  const key = await scryptAsync(password.normalize('NFKC'), salt, 64)
-  return `scrypt$${salt.toString('base64')}$${key.toString('base64')}`
+  const key = await scryptAsync(password.normalize('NFKC'), salt, 64, { ...cost, maxmem: maxmem(cost) })
+  return `scrypt$N=${cost.N},r=${cost.r},p=${cost.p}$${salt.toString('base64')}$${key.toString('base64')}`
+}
+
+// Reads a stored hash of either form: the one above, or the older scrypt$<salt>$<key>. The cost is bounded, so a
+// changed row cannot make the server use all its memory.
+function parseHash(stored: string): { cost: ScryptCost; salt: Buffer; key: Buffer } | null {
+  const parts = stored.split('$')
+  if (parts[0] !== 'scrypt') return null
+  let cost = OLD_COST
+  if (parts.length === 4) {
+    const m = /^N=(\d{1,7}),r=(\d{1,2}),p=(\d{1,2})$/.exec(parts[1])
+    if (!m) return null
+    cost = { N: Number(m[1]), r: Number(m[2]), p: Number(m[3]) }
+    const powerOfTwo = cost.N > 1 && (cost.N & (cost.N - 1)) === 0
+    if (!powerOfTwo || cost.N > 2 ** 20 || cost.r < 1 || cost.r > 32 || cost.p < 1 || cost.p > 16) return null
+  } else if (parts.length !== 3) return null
+  const salt = Buffer.from(parts[parts.length - 2], 'base64')
+  const key = Buffer.from(parts[parts.length - 1], 'base64')
+  if (!salt.length || key.length < 16) return null
+  return { cost, salt, key }
 }
 
 export async function verifyPassword(password: string, stored: string): Promise<boolean> {
-  const [scheme, salt, key] = stored.split('$')
-  if (scheme !== 'scrypt' || !salt || !key) return false
-  const expected = Buffer.from(key, 'base64')
-  const actual = await scryptAsync(password.normalize('NFKC'), Buffer.from(salt, 'base64'), expected.length)
-  return timingSafeEqual(actual, expected)
+  const parsed = parseHash(stored)
+  if (!parsed) return false
+  const actual = await scryptAsync(password.normalize('NFKC'), parsed.salt, parsed.key.length, {
+    ...parsed.cost,
+    maxmem: maxmem(parsed.cost),
+  })
+  return timingSafeEqual(actual, parsed.key)
+}
+
+// True for a hash made at a lower cost than new hashes get. Sign-in replaces it once the password is known.
+export function needsRehash(stored: string, cost: ScryptCost = PASSWORD_COST): boolean {
+  const parsed = parseHash(stored)
+  return !!parsed && (parsed.cost.N < cost.N || parsed.cost.r < cost.r || parsed.cost.p < cost.p)
 }
 
 function checkPassword(password: unknown): string {
@@ -154,6 +194,9 @@ export async function signIn(db: Db, input: { email: unknown; password: unknown 
   decoy ??= hashPassword(newToken())
   const ok = await verifyPassword(password, r.rows[0]?.password_hash ?? (await decoy))
   if (!r.rows[0] || !ok) throw new HttpError(401, 'That email and password do not match.')
+  // A hash from before the cost was raised is replaced now, the one moment the server holds the password.
+  if (needsRehash(r.rows[0].password_hash))
+    await db.query('update users set password_hash = $1 where id = $2', [await hashPassword(password), r.rows[0].id])
   attempts.delete(`email:${email.toLowerCase()}`)
   return userById(db, r.rows[0].id)
 }

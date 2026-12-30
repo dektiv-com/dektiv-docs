@@ -96,10 +96,13 @@ export async function maySee(db: Queryable, viewer: Viewer, id: string): Promise
   )
 }
 
-export async function canEdit(db: Queryable, user: User, id: string): Promise<boolean> {
-  const r = await db.query('select workspace_id, private_to, deleted_at from pages where id = $1', [id])
+// What a member may do with a page's content in the live editor: change it, only read it (a locked page),
+// or nothing (a page they may not see, or one in the trash).
+export async function editAccess(db: Queryable, user: User, id: string): Promise<'edit' | 'read' | 'none'> {
+  const r = await db.query('select workspace_id, private_to, deleted_at, locked from pages where id = $1', [id])
   const p = r.rows[0]
-  return !!p && !p.deleted_at && memberMaySee(user, p)
+  if (!p || p.deleted_at || !memberMaySee(user, p)) return 'none'
+  return p.locked ? 'read' : 'edit'
 }
 
 // The visitor a shared link makes. A link that was switched off, or whose page is in the trash, is a 404.

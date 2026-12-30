@@ -4,10 +4,10 @@ import type { JSONContent } from '@tiptap/core'
 import type { Ctx, User } from './context.ts'
 import type { Queryable } from './db.ts'
 import { tx } from './db.ts'
-import { badRequest, forbidden, notFound } from './errors.ts'
+import { badRequest, forbidden, HttpError, notFound } from './errors.ts'
 import { newId } from './ids.ts'
-import { docToText, EMPTY_DOC, schema } from './content.ts'
-import { ancestors, canEdit as mayEdit, loadPage, placeUnder, visible, visitorFor } from './access.ts'
+import { changeContent, docToText, EMPTY_DOC, schema, type ContentChange } from './content.ts'
+import { ancestors, loadPage, placeUnder, visible, visitorFor } from './access.ts'
 import { assertAccess, workspaceFor } from './workspaces.ts'
 
 export { ancestors, loadPage }
@@ -61,8 +61,19 @@ export async function listTree(ctx: Ctx, user: User, workspaceId?: string | null
   return r.rows.map(summary)
 }
 
-export async function canEdit(ctx: Ctx, user: User, id: string): Promise<boolean> {
-  return mayEdit(ctx.db, user, id)
+// A locked page keeps its title, icon, cover, content and, for a database row, its property values until
+// someone unlocks it. The web app, the API and the MCP tools all come through here.
+export function assertUnlocked(p: { locked: boolean }) {
+  if (p.locked) throw new HttpError(423, 'This page is locked. Unlock it in the page menu (Lock page) before changing it.')
+}
+
+// Changes a page's content the way a tool asks: all of it, an addition at the end, or exact pieces.
+export async function changePageContent(ctx: Ctx, user: User, id: string, change: ContentChange) {
+  const p = await loadPage(ctx.db, user, id)
+  if (p.kind === 'database')
+    throw badRequest('A database has no Markdown content. Change it with update_database, create_rows and update_rows.')
+  assertUnlocked(p)
+  await ctx.collab.setContent(id, changeContent(await ctx.collab.getContent(id), change), user)
 }
 
 export async function getPage(ctx: Ctx, user: User, id: string) {
@@ -188,6 +199,8 @@ export interface UpdatePageInput {
 
 export async function updatePage(ctx: Ctx, user: User, id: string, input: UpdatePageInput) {
   const p = await loadPage(ctx.db, user, id)
+  // Unlocking is always allowed, and the same call may then change the page.
+  if (input.locked !== false && (input.title !== undefined || input.icon !== undefined || input.cover !== undefined)) assertUnlocked(p)
   const sets: string[] = []
   const vals: unknown[] = [id, user.id]
   const set = (col: string, v: unknown) => {
@@ -202,6 +215,7 @@ export async function updatePage(ctx: Ctx, user: User, id: string, input: Update
   if (input.isTemplate !== undefined) set('is_template', !!input.isTemplate)
   if (!sets.length) return
   await ctx.db.query(`update pages set ${sets.join(', ')}, updated_at = now(), updated_by = $2 where id = $1`, vals)
+  if (input.locked !== undefined) ctx.collab.setLocked(id, !!input.locked)
   ctx.hub.emit({ type: 'page', id })
   if (p.is_row && p.parent_id) ctx.hub.emit({ type: 'database', id: p.parent_id })
   else ctx.hub.emit({ type: 'tree', id })
@@ -497,6 +511,7 @@ export async function getVersion(ctx: Ctx, user: User, id: string, versionId: st
 
 export async function restoreVersion(ctx: Ctx, user: User, id: string, versionId: string) {
   const v = await getVersion(ctx, user, id, versionId)
+  assertUnlocked(await loadPage(ctx.db, user, id))
   await ctx.collab.setContent(id, v.content ?? EMPTY_DOC, user)
 }
 

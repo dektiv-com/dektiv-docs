@@ -24,14 +24,17 @@ export class Collab {
   constructor(
     private db: Db,
     private hub: Hub,
-    canEdit: (user: User, pageId: string) => Promise<boolean>,
+    access: (user: User, pageId: string) => Promise<'edit' | 'read' | 'none'>,
   ) {
     this.server = new Hocuspocus<CollabContext>({
       debounce: 1500,
       maxDebounce: 8000,
       quiet: true,
-      onAuthenticate: async ({ context, documentName }) => {
-        if (!context.user || !(await canEdit(context.user, documentName))) throw new Error('Not allowed')
+      onAuthenticate: async ({ context, documentName, connectionConfig }) => {
+        const may = context.user ? await access(context.user, documentName) : 'none'
+        if (may === 'none') throw new Error('Not allowed')
+        // A locked page can be watched but not changed.
+        if (may === 'read') connectionConfig.readOnly = true
       },
       onLoadDocument: async ({ document, documentName }) => {
         const r = await this.db.query('select ydoc, content from pages where id = $1', [documentName])
@@ -102,6 +105,12 @@ export class Collab {
     } finally {
       await conn.disconnect()
     }
+  }
+
+  // Locking a page stops the editors that have it open from changing it, and unlocking lets them again.
+  // Everyone connected passed the same check, so they all change together.
+  setLocked(pageId: string, locked: boolean) {
+    for (const connection of this.server.documents.get(pageId)?.getConnections() ?? []) connection.readOnly = locked
   }
 
   async close() {

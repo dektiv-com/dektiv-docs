@@ -17,7 +17,7 @@ Pages
 
 - Pages nest inside pages. The sidebar shows the tree, with drag and drop to move and reorder.
 - In each workspace, a Shared section everyone in the workspace can see and edit, and a Private section for each member.
-- Icons, cover pictures, full-width pages, locked pages, favourites, templates, duplicate, trash and restore.
+- Icons, cover pictures, full-width pages, locked pages, favourites, templates, duplicate, trash and restore. A locked page keeps its title, icon, cover and content until someone unlocks it, in the browser and for AI apps alike.
 - Several people can edit a page at once and see each other's cursors. Edits made offline are sent when the connection returns.
 
 Editor
@@ -53,6 +53,21 @@ The server answers the Model Context Protocol at `/mcp` (streamable HTTP). In Cl
 There are 22 tools. They list workspaces; search, list, read, create, update, move, delete and restore pages; create and change databases, properties, rows and views; query a database with filters and sorts; and read, add and resolve comments. Page content goes in and out as Markdown.
 
 `search`, `list_pages`, `create_page`, `create_database`, `move_page` and `list_members` take a `workspace`, by id or name. Without it, `search` and `list_pages` cover every workspace the member is in, and a new top-level page needs one named when the member is in more than one. To keep an AI app to one workspace, tell it the name and it passes it on each call. The server does not hold an app to one workspace: the app can reach whatever its member can.
+
+### What Markdown does not carry
+
+Markdown has a form for every block and for most formatting, so a page read through MCP and written back keeps its headings, lists, to-do lists, quotes, code, tables, pictures, callouts, columns, toggles, mentions and the database, sub page, file, embed and table of contents blocks. It has no form for these:
+
+- the highlight that ties a comment thread to the text it is about
+- text colour
+- the colour of a highlight (the highlight itself is kept)
+- the alignment of a paragraph or heading
+- the size a picture was dragged to
+- table column widths
+
+`update_page` with `edits` or `append_markdown` keeps all of them. The server changes only the blocks the edit touches, and inside a changed paragraph only the words that were replaced lose their comment or colour. `update_page` with `markdown` rebuilds the whole page from the Markdown it is given and drops them, and so do Markdown export and import. The comments themselves are never deleted: a thread whose highlight is gone still shows in the comments panel with the words it quoted.
+
+An app cannot change a locked page. `get_page` shows `locked: true`, and `update_page` and `update_rows` are refused until a person unlocks the page in the browser.
 
 Sign-in for apps follows OAuth 2.1 with dynamic client registration and PKCE. For tools that cannot open a browser, make an API token under Settings, Connect AI apps, and send it as a bearer token.
 

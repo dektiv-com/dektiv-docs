@@ -61,7 +61,8 @@ export function HistoryDialog({ pageId, onClose }: { pageId: string; onClose: ()
           disabled={!selected}
           onClick={async () => {
             if (!confirm('Replace the page content with this version? The current content stays in the history.')) return
-            await guard(post(`/pages/${pageId}/versions/${selected}/restore`))
+            // A locked page refuses, and guard has already said why.
+            if (!(await guard(post(`/pages/${pageId}/versions/${selected}/restore`)))) return
             toast('Version restored')
             onClose()
           }}

@@ -151,7 +151,7 @@ export function oauthRoutes(ctx: Ctx) {
 
   // Registrations are open, as the MCP spec asks, so they are capped and old unused ones are cleared.
   routes.post('/oauth/register', async (c) => {
-    if (!mayRegister(clientIp(c))) return tooMany(c)
+    if (!mayRegister(clientIp(c, config))) return tooMany(c)
     const body = (await c.req.json().catch(() => null)) as { redirect_uris?: unknown; client_name?: unknown } | null
     const uris = body?.redirect_uris
     if (!Array.isArray(uris) || !uris.length || uris.length > 10 || !uris.every((u) => typeof u === 'string' && validRedirect(u)))
@@ -284,7 +284,7 @@ export function oauthRoutes(ctx: Ctx) {
     c.json({ error, error_description: description }, status)
 
   routes.post('/oauth/token', async (c) => {
-    if (!mayAskForTokens(clientIp(c))) return tooMany(c)
+    if (!mayAskForTokens(clientIp(c, config))) return tooMany(c)
     const form = (await c.req.parseBody()) as Record<string, string>
     if (typeof form.resource === 'string' && form.resource && !sameResource(form.resource, resource))
       return tokenError(c, 'invalid_target', 'This server gives tokens only for itself.')
@@ -366,7 +366,7 @@ export function oauthRoutes(ctx: Ctx) {
 
   // An app may revoke its own tokens. The answer is the same whether or not the token was known (RFC 7009).
   routes.post('/oauth/revoke', async (c) => {
-    if (!mayRevoke(clientIp(c))) return tooMany(c)
+    if (!mayRevoke(clientIp(c, config))) return tooMany(c)
     const form = (await c.req.parseBody()) as Record<string, string>
     const hash = sha256(String(form.token ?? ''))
     await db.query('delete from oauth_tokens where (access_hash = $1 or refresh_hash = $1) and client_id = $2', [

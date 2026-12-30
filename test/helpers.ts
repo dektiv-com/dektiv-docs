@@ -25,7 +25,16 @@ export async function harness(claude: Config['claude'] = null): Promise<Harness>
   const db = createPool(`${url}${url.includes('?') ? '&' : '?'}options=-c%20search_path%3D${schema}`)
   await migrate(db, resolve('migrations'))
   const ctx = createContext(
-    { port: 0, databaseUrl: url, baseUrl: BASE, production: false, maxUploadBytes: 5 * 1024 * 1024, claude, publicHome: null },
+    {
+      port: 0,
+      databaseUrl: url,
+      baseUrl: BASE,
+      production: false,
+      clientIpHeader: 'x-real-ip',
+      maxUploadBytes: 5 * 1024 * 1024,
+      claude,
+      publicHome: null,
+    },
     db,
   )
   const app = createApp(ctx)

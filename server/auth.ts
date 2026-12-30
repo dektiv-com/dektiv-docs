@@ -90,8 +90,9 @@ export async function userFromSession(db: Db, token: string | undefined): Promis
   return r.rows[0] ? toUser(r.rows[0]) : null
 }
 
-// A bearer token is either a personal API token or an OAuth access token.
-export async function userFromBearer(db: Db, token: string): Promise<{ user: User; scope: string; app: string } | null> {
+// A bearer token is either a personal API token or an OAuth access token. An OAuth token must have been
+// given for this server (resource). One from before tokens recorded that has no resource and still counts.
+export async function userFromBearer(db: Db, token: string, resource: string): Promise<{ user: User; scope: string; app: string } | null> {
   const hash = sha256(token)
   const api = await db.query(
     `update api_tokens t set last_used_at = now() from users u
@@ -102,8 +103,9 @@ export async function userFromBearer(db: Db, token: string): Promise<{ user: Use
   const oauth = await db.query(
     `update oauth_tokens t set last_used_at = now() from users u
      where t.access_hash = $1 and t.access_expires_at > now() and u.id = t.user_id and u.deactivated_at is null
+       and (t.resource is null or t.resource = $2)
      returning u.*, t.scope, t.client_name, ${WORKSPACE_IDS}`,
-    [hash],
+    [hash, resource],
   )
   if (oauth.rows[0]) return { user: toUser(oauth.rows[0]), scope: oauth.rows[0].scope, app: oauth.rows[0].client_name || 'An app' }
   return null

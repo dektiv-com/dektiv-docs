@@ -97,11 +97,13 @@ export function mcpRoutes(ctx: Ctx) {
   routes.all('/mcp', async (c) => {
     const header = c.req.header('authorization') ?? ''
     const token = header.toLowerCase().startsWith('bearer ') ? header.slice(7).trim() : ''
-    const who = token ? await auth.userFromBearer(db, token) : null
+    const who = token ? await auth.userFromBearer(db, token, `${config.baseUrl}/mcp`) : null
     if (!who) {
       c.header(
         'WWW-Authenticate',
-        `Bearer resource_metadata="${config.baseUrl}/.well-known/oauth-protected-resource/mcp"${token ? ', error="invalid_token"' : ''}`,
+        `Bearer resource_metadata="${config.baseUrl}/.well-known/oauth-protected-resource/mcp", scope="read write"${
+          token ? ', error="invalid_token", error_description="The token is unknown, expired or was given for another server."' : ''
+        }`,
       )
       return c.json({ error: 'unauthenticated', message: 'Connect with OAuth or send an API token as a bearer token.' }, 401)
     }

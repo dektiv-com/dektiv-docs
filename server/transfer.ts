@@ -14,7 +14,7 @@ const safeName = (s: string) =>
     .trim()
     .slice(0, 80) || 'Untitled'
 
-export async function pageMarkdown(ctx: Ctx, user: User | null, id: string): Promise<{ title: string; markdown: string }> {
+export async function pageMarkdown(ctx: Ctx, user: User, id: string): Promise<{ title: string; markdown: string }> {
   const p = await loadPage(ctx.db, user, id)
   // In a file for people, a link to another page reads better as an ordinary link than as the
   // editor's own shortcode. The MCP tools keep the shortcode, which goes back in without loss.

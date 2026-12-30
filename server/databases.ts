@@ -24,7 +24,8 @@ import type { Ctx, User } from './context.ts'
 import type { Queryable } from './db.ts'
 import { badRequest, notFound } from './errors.ts'
 import { newId } from './ids.ts'
-import { createPage, loadPage, trashPage } from './pages.ts'
+import { loadPage, maySee, peopleFor, type Viewer } from './access.ts'
+import { createPage, trashPage } from './pages.ts'
 
 const shortId = () => newId().slice(0, 8)
 
@@ -38,8 +39,8 @@ interface DatabaseRecord {
   workspaceId: string
 }
 
-export async function loadDatabase(db: Queryable, user: User | null, id: string): Promise<DatabaseRecord> {
-  const page = await loadPage(db, user, id)
+export async function loadDatabase(db: Queryable, viewer: Viewer, id: string): Promise<DatabaseRecord> {
+  const page = await loadPage(db, viewer, id)
   const r = await db.query('select properties, description from databases where page_id = $1', [id])
   if (page.kind !== 'database' || !r.rows[0]) throw notFound('That database does not exist.')
   return {
@@ -73,9 +74,19 @@ export async function loadRows(db: Queryable, databaseId: string): Promise<Row[]
   }))
 }
 
-export async function loadPeople(db: Queryable): Promise<Person[]> {
-  const r = await db.query('select id, name from users order by created_at')
-  return r.rows
+// The ids of the people a database's rows name: in person properties, and as who made or last changed a row
+// when the database has a property that shows it.
+function namedPeople(properties: Property[], rows: Row[]): Set<string> {
+  const ids = new Set<string>()
+  const persons = properties.filter((p) => p.type === 'person')
+  const makers = properties.some((p) => p.type === 'created_by')
+  const editors = properties.some((p) => p.type === 'last_edited_by')
+  for (const row of rows) {
+    if (makers && row.createdBy) ids.add(row.createdBy)
+    if (editors && row.updatedBy) ids.add(row.updatedBy)
+    for (const p of persons) for (const id of [row.props[p.id]].flat()) if (typeof id === 'string') ids.add(id)
+  }
+  return ids
 }
 
 function formulaInput(row: Row, p: Property, people: Person[]): FormulaValue {
@@ -136,10 +147,13 @@ function rollupValue(p: Property, values: unknown[], texts: string[]): unknown {
 }
 
 // Fills in row.computed: formula results, rollups, and the titles of related rows.
-export async function computeRows(db: Queryable, properties: Property[], rows: Row[], people: Person[]) {
+// Rows of another database are read only when the viewer may open that database. Otherwise the relation
+// shows no titles and its rollups are empty, as if the rows were gone.
+export async function computeRows(db: Queryable, viewer: Viewer, properties: Property[], rows: Row[], people: Person[]) {
   const relations = properties.filter((p) => p.type === 'relation' && p.relation?.databaseId)
   const targets = new Map<string, { properties: Property[]; rows: Map<string, Row> }>()
   for (const databaseId of new Set(relations.map((p) => p.relation!.databaseId))) {
+    if (!(await maySee(db, viewer, databaseId))) continue
     const d = await db.query('select properties from databases where page_id = $1', [databaseId])
     if (!d.rows[0]) continue
     const targetRows = await loadRows(db, databaseId)
@@ -177,15 +191,18 @@ export async function computeRows(db: Queryable, properties: Property[], rows: R
   computeFormulas(properties, rows, people)
 }
 
-export async function listViews(db: Queryable, databaseId: string): Promise<View[]> {
+// The views of a database the viewer may open.
+export async function listViews(db: Queryable, viewer: Viewer, databaseId: string): Promise<View[]> {
+  await loadDatabase(db, viewer, databaseId)
   const r = await db.query('select id, name, type, config, position from views where database_id = $1 order by position', [databaseId])
   return r.rows
 }
 
-export async function getDatabase(ctx: Ctx, user: User | null, id: string) {
-  const database = await loadDatabase(ctx.db, user, id)
-  const [rows, people, views] = await Promise.all([loadRows(ctx.db, id), loadPeople(ctx.db), listViews(ctx.db, id)])
-  await computeRows(ctx.db, database.properties, rows, people)
+export async function getDatabase(ctx: Ctx, viewer: Viewer, id: string) {
+  const database = await loadDatabase(ctx.db, viewer, id)
+  const [rows, views] = await Promise.all([loadRows(ctx.db, id), listViews(ctx.db, viewer, id)])
+  const people = await peopleFor(ctx.db, viewer, database.workspaceId, namedPeople(database.properties, rows))
+  await computeRows(ctx.db, viewer, database.properties, rows, people)
   const templates = await ctx.db.query(
     'select id, title, icon from pages where parent_id = $1 and is_template and deleted_at is null order by title',
     [id],
@@ -331,7 +348,7 @@ export async function updateProperty(
   }
   await applyTypeSettings(ctx, user, d.workspaceId, p, input)
   if (typeChanged) {
-    const people = await loadPeople(ctx.db)
+    const people = await peopleFor(ctx.db, user, d.workspaceId)
     const rows = await ctx.db.query('select id, props from pages where parent_id = $1 and is_row', [databaseId])
     for (const row of rows.rows) {
       if (row.props?.[propertyId] === undefined) continue
@@ -498,8 +515,9 @@ async function normalizeValue(p: Property, value: unknown, n: Normalizer): Promi
 }
 
 // Turns { property id or name: value } into stored props. Unknown names are an error, so a typo is not lost silently.
-async function normalizeProps(ctx: Ctx, d: DatabaseRecord, input: Record<string, unknown>) {
-  const people = (await ctx.db.query('select id, name, email from users')).rows
+async function normalizeProps(ctx: Ctx, user: User, d: DatabaseRecord, input: Record<string, unknown>) {
+  // A person given by name or email is looked for among the people this member may see here.
+  const people = await peopleFor(ctx.db, user, d.workspaceId, [], { email: true })
   const n: Normalizer = {
     people,
     changed: false,
@@ -540,7 +558,7 @@ export interface RowInput {
 
 export async function createRow(ctx: Ctx, user: User, databaseId: string, input: RowInput): Promise<string> {
   const d = await loadDatabase(ctx.db, user, databaseId)
-  const { set, title } = await normalizeProps(ctx, d, input.props ?? {})
+  const { set, title } = await normalizeProps(ctx, user, d, input.props ?? {})
   let content = input.content
   let icon = input.icon
   let props = set
@@ -563,7 +581,7 @@ export async function updateRow(ctx: Ctx, user: User, rowId: string, input: RowI
   const page = await loadPage(ctx.db, user, rowId)
   if (!page.is_row || !page.parent_id) throw badRequest('That page is not a database row.')
   const d = await loadDatabase(ctx.db, user, page.parent_id)
-  const { set, unset, title } = await normalizeProps(ctx, d, input.props ?? {})
+  const { set, unset, title } = await normalizeProps(ctx, user, d, input.props ?? {})
   const props = { ...page.props, ...set }
   for (const id of unset) delete props[id]
   const newTitle = input.title ?? title

@@ -1,5 +1,5 @@
 // Pages: the tree, page details, moving, trash, copies, favourites, search, history and sharing.
-// The REST routes and the MCP tools both call these functions.
+// The REST routes and the MCP tools both call these functions. Who may see a page is decided in access.ts.
 import type { JSONContent } from '@tiptap/core'
 import type { Ctx, User } from './context.ts'
 import type { Queryable } from './db.ts'
@@ -7,7 +7,10 @@ import { tx } from './db.ts'
 import { badRequest, forbidden, notFound } from './errors.ts'
 import { newId } from './ids.ts'
 import { docToText, EMPTY_DOC, schema } from './content.ts'
+import { ancestors, canEdit as mayEdit, loadPage, placeUnder, visible, visitorFor } from './access.ts'
 import { assertAccess, workspaceFor } from './workspaces.ts'
+
+export { ancestors, loadPage }
 
 export interface PageSummary {
   id: string
@@ -38,9 +41,6 @@ const summary = (r: Record<string, any>): PageSummary => ({
   isTemplate: r.is_template,
 })
 
-// $1 is the user's id and $2 the ids of the workspaces to look in.
-const visible = (alias = '') => `(${alias}workspace_id = any($2) and (${alias}private_to is null or ${alias}private_to = $1))`
-
 // The workspaces a list covers: the one asked for, or every workspace the user may open.
 function scope(user: User, workspaceId?: string | null): string[] {
   if (!workspaceId) return user.workspaces
@@ -61,66 +61,8 @@ export async function listTree(ctx: Ctx, user: User, workspaceId?: string | null
   return r.rows.map(summary)
 }
 
-interface PageRow {
-  id: string
-  workspace_id: string
-  parent_id: string | null
-  kind: 'page' | 'database'
-  is_row: boolean
-  title: string
-  icon: string | null
-  cover: string | null
-  props: Record<string, unknown>
-  position: number
-  full_width: boolean
-  locked: boolean
-  is_template: boolean
-  private_to: string | null
-  public_id: string | null
-  created_by: string | null
-  created_at: Date
-  updated_by: string | null
-  updated_at: Date
-  deleted_at: Date | null
-}
-
-const PAGE_COLS = `id, workspace_id, parent_id, kind, is_row, title, icon, cover, props, position, full_width, locked, is_template,
-  private_to, public_id, created_by, created_at, updated_by, updated_at, deleted_at`
-
-// Loads a page the user may see. Throws 404 for a missing page, a page in a workspace the user is not in,
-// and someone else's private page.
-export async function loadPage(db: Queryable, user: User | null, id: string): Promise<PageRow> {
-  const r = await db.query(`select ${PAGE_COLS} from pages where id = $1`, [id])
-  const p = r.rows[0] as PageRow | undefined
-  if (!p || (user && (!user.workspaces.includes(p.workspace_id) || (p.private_to && p.private_to !== user.id))))
-    throw notFound('That page does not exist.')
-  return p
-}
-
 export async function canEdit(ctx: Ctx, user: User, id: string): Promise<boolean> {
-  const r = await ctx.db.query('select workspace_id, private_to, deleted_at from pages where id = $1', [id])
-  const p = r.rows[0]
-  return !!p && !p.deleted_at && user.workspaces.includes(p.workspace_id) && (!p.private_to || p.private_to === user.id)
-}
-
-export async function ancestors(db: Queryable, id: string) {
-  const r = await db.query(
-    `with recursive a as (
-       select id, parent_id, title, icon, kind, deleted_at, public_id, 0 as depth from pages where id = $1
-       union all
-       select p.id, p.parent_id, p.title, p.icon, p.kind, p.deleted_at, p.public_id, a.depth + 1 from pages p join a on a.parent_id = p.id
-     )
-     select * from a where depth > 0 order by depth desc`,
-    [id],
-  )
-  return r.rows as Array<{
-    id: string
-    title: string
-    icon: string | null
-    kind: string
-    deleted_at: Date | null
-    public_id: string | null
-  }>
+  return mayEdit(ctx.db, user, id)
 }
 
 export async function getPage(ctx: Ctx, user: User, id: string) {
@@ -194,12 +136,7 @@ export async function createPage(ctx: Ctx, user: User, input: CreatePageInput): 
   const parentId = input.parentId || null
   let workspaceId: string
   if (parentId) {
-    const parent = await loadPage(ctx.db, user, parentId)
-    if (parent.deleted_at) throw badRequest('That parent page is in the trash.')
-    workspaceId = parent.workspace_id
-    privateTo = parent.private_to
-    isRow = parent.kind === 'database'
-    if (isRow && kind === 'database') throw badRequest('A database row cannot itself be a database.')
+    ;({ workspaceId, privateTo, isRow } = placeUnder(await loadPage(ctx.db, user, parentId), kind))
   } else workspaceId = await workspaceFor(ctx.db, user, input.workspaceId)
   const content = input.content ?? null
   if (content) schema.nodeFromJSON(content).check()
@@ -293,10 +230,7 @@ export async function movePage(ctx: Ctx, user: User, id: string, input: MoveInpu
     const parent = await loadPage(ctx.db, user, parentId)
     const up = await ancestors(ctx.db, parentId)
     if (up.some((a) => a.id === id)) throw badRequest('A page cannot be moved into one of its own sub pages.')
-    workspaceId = parent.workspace_id
-    privateTo = parent.private_to
-    isRow = parent.kind === 'database'
-    if (isRow && p.kind === 'database') throw badRequest('A database cannot be moved into another database as a row.')
+    ;({ workspaceId, privateTo, isRow } = placeUnder(parent, p.kind))
   }
   let position: number
   const anchorId = input.beforeId ?? input.afterId
@@ -404,10 +338,7 @@ export async function duplicatePage(
   let workspaceId = source.workspace_id
   if (opts.parentId !== undefined) {
     if (parentId) {
-      const parent = await loadPage(ctx.db, user, parentId)
-      workspaceId = parent.workspace_id
-      privateTo = parent.private_to
-      isRow = parent.kind === 'database'
+      ;({ workspaceId, privateTo, isRow } = placeUnder(await loadPage(ctx.db, user, parentId), source.kind))
     } else {
       if (opts.workspaceId) workspaceId = await workspaceFor(ctx.db, user, opts.workspaceId)
       if (workspaceId !== source.workspace_id) privateTo = null
@@ -579,16 +510,8 @@ export async function setPublic(ctx: Ctx, user: User, id: string, on: boolean): 
   return publicId
 }
 
-// The page a public link opens, or a page below it. Anything else is a 404.
+// The page a shared link opens, or a page below it. Anything else is a 404.
 export async function loadPublicPage(ctx: Ctx, publicId: string, pageId?: string) {
-  const root = await ctx.db.query('select id from pages where public_id = $1 and deleted_at is null', [publicId])
-  if (!root.rows[0]) throw notFound('This link is no longer shared.')
-  const rootId = root.rows[0].id as string
-  const id = pageId || rootId
-  const p = await loadPage(ctx.db, null, id)
-  const up = await ancestors(ctx.db, id)
-  if (id !== rootId && !up.some((a) => a.id === rootId)) throw notFound('That page is not part of this shared link.')
-  if (p.deleted_at || up.some((a) => a.deleted_at)) throw notFound('That page was deleted.')
-  if (p.private_to) throw notFound('That page is not shared.')
-  return { page: p, rootId }
+  const visitor = await visitorFor(ctx.db, publicId)
+  return { page: await loadPage(ctx.db, visitor, pageId || visitor.rootId), rootId: visitor.rootId, visitor }
 }

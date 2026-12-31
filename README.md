@@ -97,7 +97,7 @@ What to know:
 - No synced blocks, maths blocks, buttons, forms, charts or automations.
 - No import through the Notion API. Import works from a Notion export file, and does not bring comments, history or view settings.
 - An app connected through MCP cannot be limited to one workspace by the server. It follows the workspace it is told to use.
-- A relation between databases works inside one workspace. Moving one of the two databases to another workspace leaves the relation showing rows its readers may not be able to open.
+- A relation between databases works inside one workspace. After one of the two databases moves to another workspace, the relation and its rollups stay empty for a reader who cannot open the other database.
 - No mobile app. The web app works in a phone browser.
 
 ## Run it locally
